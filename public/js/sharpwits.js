@@ -247,15 +247,8 @@ function makeSWSetup(box) {
   }
   function draw() {
     if (!m) return;
-    const mine = rpsState(m).starter === G.seat, P = partnerName();
-    const card = h('div', { class: 'paper qf-setup sw-setup' }, h('div', { class: 'tape sage' }),
-      h('span', { class: 'eyebrow' }, 'Before you race'),
-      h('h1', { class: 'display h2' }, 'Pick a game'));
-    if (!mine) {
-      card.append(h('p', { class: 'hand-note' }, `${P} won rock, paper, scissors and is picking the game.`),
-        h('div', { class: 'pulse-dots', style: 'justify-content:center;width:100%' }, h('i'), h('i'), h('i')));
-      root.replaceChildren(card); return;
-    }
+    const { card, mine } = rpsWinnerCard(m, 'sw-setup', 'Before you race', 'Pick a game', 'picking the game');
+    if (!mine) { root.replaceChildren(card); return; }
     card.append(h('p', { class: 'hand-note' }, 'You won rock, paper, scissors, so you choose. You both play it at the same time.'),
       h('div', { class: 'qf-opts two sw-opts' }, ...SW_ORDER.map((k) => h('button', {
         class: 'qf-opt sw-opt' + (pick === k ? ' on' : ''), 'aria-pressed': String(pick === k), 'data-opt': k,

@@ -27,8 +27,9 @@ try { process.loadEnvFile(path.join(ROOT, '.env')); } catch (e) {}
 const raw = execFileSync('npx', ['firebase', 'apps:sdkconfig', 'WEB', '--json'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
 const { status, result } = JSON.parse(raw);
 if (status !== 'success') throw new Error('could not read the Firebase web app settings');
-const { apiKey, authDomain, databaseURL, projectId, storageBucket, messagingSenderId, appId } = result.sdkConfig;
-const config = { apiKey, authDomain, databaseURL, projectId, storageBucket, messagingSenderId, appId };
+// only what Firestore, the Realtime Database and App Check use (no Auth, Storage or Messaging on this site)
+const { apiKey, databaseURL, projectId, appId } = result.sdkConfig;
+const config = { apiKey, databaseURL, projectId, appId };
 const siteKey = process.env.APPCHECK_SITE_KEY || null;
 if (!siteKey) console.warn('firebase-config: APPCHECK_SITE_KEY is not set in .env, so App Check is off');
 

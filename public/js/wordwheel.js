@@ -99,15 +99,10 @@ function makeWWSpin(box) {
   }
   function draw() {
     if (!m) return;
-    const mine = rpsState(m).starter === G.seat, P = partnerName();
-    root.replaceChildren(h('div', { class: 'paper qf-setup ww-spin' }, h('div', { class: 'tape sage' }),
-      h('span', { class: 'eyebrow' }, 'Before the race'),
-      h('h1', { class: 'display h2' }, 'Spin the wheel'),
-      h('p', { class: 'hand-note' }, mine
-        ? 'You won rock, paper, scissors. Spin, and you both get the same nine letters.'
-        : `${P} won rock, paper, scissors and is spinning the wheel.`),
-      mine ? h('button', { class: 'btn btn-primary qf-go', disabled: busy, onclick: spin }, 'Spin the wheel')
-        : h('div', { class: 'pulse-dots', style: 'justify-content:center;width:100%' }, h('i'), h('i'), h('i'))));
+    const { card, mine } = rpsWinnerCard(m, 'ww-spin', 'Before the race', 'Spin the wheel', 'spinning the wheel');
+    if (mine) card.append(h('p', { class: 'hand-note' }, 'You won rock, paper, scissors. Spin, and you both get the same nine letters.'),
+      h('button', { class: 'btn btn-primary qf-go', disabled: busy, onclick: spin }, 'Spin the wheel'));
+    root.replaceChildren(card);
   }
   return { update(nm) { m = nm; draw(); }, relayout() {}, destroy() { root.remove(); } };
 }

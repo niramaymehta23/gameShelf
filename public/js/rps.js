@@ -21,6 +21,18 @@ function rpsState(m) {
   return { rounds, wins, starter, k: starter ? null : k, cur };
 }
 
+// The paper card the rock, paper, scissors winner sets a game up on (Quickfire, Word Wheel, Sharp Wits).
+// The other phone gets the same card saying who is choosing, with waiting dots; the winner's phone adds its own controls.
+function rpsWinnerCard(m, cls, eyebrow, title, choosing) {
+  const mine = rpsState(m).starter === G.seat;
+  const card = h('div', { class: 'paper qf-setup' + (cls ? ' ' + cls : '') }, h('div', { class: 'tape sage' }),
+    h('span', { class: 'eyebrow' }, eyebrow),
+    h('h1', { class: 'display h2' }, title));
+  if (!mine) card.append(h('p', { class: 'hand-note' }, `${partnerName()} won rock, paper, scissors and is ${choosing}.`),
+    h('div', { class: 'pulse-dots', style: 'justify-content:center;width:100%' }, h('i'), h('i'), h('i')));
+  return { card, mine };
+}
+
 function handFace(choice, tag = 'div') {
   const L = choice[0].toUpperCase();
   return h(tag, { class: 'hand', 'aria-label': cap(choice) },

@@ -160,15 +160,9 @@ function makeQFSetup(box) {
   }, h('b', null, label), sub ? h('small', null, sub) : null);
   function draw() {
     if (!m) return;
-    const mine = rpsState(m).starter === G.seat, P = partnerName();
-    const card = h('div', { class: 'paper qf-setup' }, h('div', { class: 'tape sage' }),
-      h('span', { class: 'eyebrow' }, 'Before the first round'),
-      h('h1', { class: 'display h2' }, 'Set up Quickfire'));
-    if (!mine) {
-      card.append(h('p', { class: 'hand-note' }, `${P} won rock, paper, scissors and is setting up the game.`),
-        h('div', { class: 'pulse-dots', style: 'justify-content:center;width:100%' }, h('i'), h('i'), h('i')));
-      root.replaceChildren(card); return;
-    }
+    const P = partnerName();
+    const { card, mine } = rpsWinnerCard(m, '', 'Before the first round', 'Set up Quickfire', 'setting up the game');
+    if (!mine) { root.replaceChildren(card); return; }
     card.append(h('p', { class: 'hand-note' }, 'You won rock, paper, scissors, so you choose. It stays like this for the whole game.'),
       h('h3', null, 'Which race'),
       h('div', { class: 'qf-opts three' }, ...Object.entries(QF_MODES).map(([k, v]) => opt('mode', k, v.name, `first to ${v.to}`))));

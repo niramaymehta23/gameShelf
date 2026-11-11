@@ -1,7 +1,7 @@
 {
   "name": "Our Game Shelf",
   "short_name": "Game Shelf",
-  "description": "Connect Four and Battleships for two, played on two phones wherever you both are.",
+  "description": "Connect Four, Battleships, Hues, Quickfire, Word Wheel, Word Slam and Sharp Wits for two, played on two phones wherever you both are.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
