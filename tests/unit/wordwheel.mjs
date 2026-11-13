@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { load } from './load.mjs';
 // Word Wheel's replay (public/js/wordwheel.js): which finds count, the score and the winner, from
-// hand-made match documents; the refusals the phone gives before writing; and the wheel each table spins.
-const W = load(['rps.js', 'hues.js', 'wheels.js', 'wordwheel.js'], ['wwState', 'wwSetup', 'wwRefusal', 'wwPick', 'wwClueWord', 'WW_WHEELS'], { matchMedia: () => ({ matches: false }) });
+// hand-made match documents (version 1: the RPS winner spins and the first to five ends it; version 2: no
+// RPS, and the game goes on after the win); the refusals the phone gives before writing; and the wheel
+// each table spins.
+const W = load(['rps.js', 'hues.js', 'wheels.js', 'wordwheel.js'], ['wwState', 'wwSetup', 'wwRefusal', 'wwPick', 'wwClueWord', 'wwSkipsRPS', 'wwHere', 'WW_WHEELS'], { matchMedia: () => ({ matches: false }) });
 let n = 0;
 const test = (title, fn) => { fn(); console.log('  ok ' + title); n++; };
 
@@ -11,6 +14,10 @@ const WHEEL = 3, words = W.WW_WHEELS[WHEEL].words.split(' ');
 const finds = (list) => Object.fromEntries(list.map(([by, w], i) => ['f' + String(i).padStart(3, '0'), { by, w }]));
 const game = (list, ww = { by: 'host', n: WHEEL }) => ({ id: 'x', game: 'ww', rps: HOST_STARTS, ww, finds: finds(list) });
 const scored = (st) => [...st.finds.map((f) => f.by + ':' + f.w)];
+// version 2: no RPS, opened by `by`; `list` entries are [by, word] or [by, 'UP'] (giving up / I'm done)
+const game2 = (list, by = 'guest') => ({ id: 'x', game: 'ww', wwVersion: 2, ww: { by, n: WHEEL }, here: { host: true, guest: true },
+  finds: Object.fromEntries(list.map(([s, w], i) => ['f' + String(i).padStart(3, '0'), w === 'UP' ? { by: s, up: true } : { by: s, w }])) });
+const plain = (o) => JSON.parse(JSON.stringify(o));
 
 test('finds count in key order, one point each', () => {
   const st = W.wwState(game([['host', words[0]], ['guest', words[1]], ['host', words[2]]]));
@@ -48,6 +55,56 @@ test('giving up: the other player wins there and then, and nothing after counts'
   assert.equal(W.wwState(game([['guest', words[0]]])).gaveUp, null);
   const odd = W.wwState({ ...game([]), finds: { f000: { by: 'nobody', up: true }, f001: { by: 'host', up: 'yes' } } });
   assert.equal(odd.winner, null, 'a give-up from nobody, or not quite one, is skipped');
+});
+
+test('version 2: no RPS, and whoever opened it picked the wheel', () => {
+  const m = game2([['host', words[0]]]);
+  assert.equal(W.wwSkipsRPS(m), true); assert.equal(W.wwSkipsRPS(game([])), false, 'older games keep RPS');
+  assert.deepEqual(plain(W.wwSetup(m)), { by: 'guest', n: WHEEL });
+  assert.deepEqual(plain(W.wwSetup(game2([], 'host'))), { by: 'host', n: WHEEL });
+  for (const by of ['nobody', null]) assert.equal(W.wwSetup(game2([], by)), null);
+  assert.equal(W.wwState(m).score.host, 1);
+  assert.equal(W.wwHere({ ...m, here: { host: true } }, 'guest'), false, 'the race waits for both at the wheel');
+  assert.equal(W.wwHere({ ...m, here: { host: true } }, 'host'), true);
+  assert.equal(W.wwHere(game([]), 'guest'), true, 'version 1 had RPS for that');
+});
+
+test('version 2: the first to five wins for good, and the game goes on until the other has five too', () => {
+  const race = [0, 1, 2, 3, 4].map((i) => ['host', words[i]]);
+  const st = W.wwState(game2([['guest', words[9]], ...race, ['host', words[5]], ['guest', words[10]], ['guest', words[0]], ['host', words[6]]]));
+  assert.equal(st.winner, 'host'); assert.equal(st.over, false);
+  assert.deepEqual(plain(st.atWin), { host: 5, guest: 1 }, 'the result: the score when the race was won');
+  assert.deepEqual(plain(st.score), { host: 5, guest: 3 }, 'the winner’s later words don’t score; the other’s do');
+  assert.deepEqual(plain(st.extras), { host: 2, guest: 0 });
+  assert.deepEqual(plain(st.finds.filter((f) => f.extra).map((f) => f.w)), [words[5], words[6]]);
+  assert.ok(st.found.host.has(words[6]) && st.found.guest.has(words[0]));
+  const done = W.wwState(game2([['guest', words[9]], ...race, ['guest', words[10]], ['guest', words[11]], ['guest', words[12]], ['host', words[5]], ['guest', words[13]], ['guest', words[14]], ['host', words[6]]]));
+  assert.equal(done.winner, 'host'); assert.equal(done.over, true);
+  assert.deepEqual(plain(done.score), { host: 5, guest: 5 });
+  assert.deepEqual(plain(done.atWin), { host: 5, guest: 1 });
+  assert.equal(done.extras.host, 1, 'nothing after the other’s fifth counts');
+  assert.equal(done.found.guest.has(words[14]), false);
+});
+
+test('version 2: I’m done; the other’s ends the game, the winner’s only stops their extras', () => {
+  const race = [0, 1, 2, 3, 4].map((i) => ['guest', words[i]]);
+  const stop = W.wwState(game2([['host', words[9]], ...race, ['host', words[10]], ['host', 'UP'], ['host', words[11]], ['guest', words[5]]]));
+  assert.equal(stop.winner, 'guest'); assert.equal(stop.over, true); assert.equal(stop.gaveUp, null);
+  assert.deepEqual(plain(stop.stopped), { host: true, guest: false });
+  assert.deepEqual(plain(stop.score), { host: 2, guest: 5 }); assert.deepEqual(plain(stop.atWin), { host: 1, guest: 5 });
+  const winnerStops = W.wwState(game2([...race, ['guest', words[5]], ['guest', 'UP'], ['guest', words[6]], ['host', words[0]], ['host', words[1]]]));
+  assert.equal(winnerStops.over, false, 'the other plays on');
+  assert.deepEqual(plain(winnerStops.stopped), { host: false, guest: true });
+  assert.equal(winnerStops.extras.guest, 1, 'nothing more from the winner once they’re done');
+  assert.equal(winnerStops.score.host, 2);
+  const twice = W.wwState(game2([...race, ['guest', 'UP'], ['guest', 'UP'], ['host', 'UP']]));
+  assert.equal(twice.over, true); assert.equal(twice.winner, 'guest');
+});
+
+test('version 2: giving up before anyone has five ends it, as before', () => {
+  const st = W.wwState(game2([['host', words[0]], ['guest', 'UP'], ['host', words[1]]]));
+  assert.equal(st.winner, 'host'); assert.equal(st.gaveUp, 'guest'); assert.equal(st.over, true);
+  assert.deepEqual(plain(st.atWin), { host: 1, guest: 0 }); assert.equal(st.score.host, 1);
 });
 
 test('a hint is about the most everyday word of six letters or fewer that you haven’t found', () => {
@@ -117,6 +174,43 @@ test('table stats: wins, words found, the longest word and nine-letter words', (
   const s2 = S.tableStats({ results: { y: { g: 'ww', w: 'host', at: 1 } } }, [gave]);
   assert.equal(s2.ww.host.wins, 1);
   assert.ok(s2.log[0].note.startsWith('1–0 when the other gave up'), s2.log[0].note);
+  // version 2: the result is the race; words after it count as words found, never as wins or score
+  const race = [0, 1, 2, 3, 4].map((i) => ['host', short[i]]);
+  const v2 = { ...game2([['guest', short[5]], ...race, ['host', nine], ['guest', short[6]], ['guest', 'UP']]), id: 'z' };
+  const s3 = S.tableStats({ results: { z: { g: 'ww', w: 'host', at: 1 } } }, [v2]);
+  assert.equal(s3.ww.host.wins, 1); assert.equal(s3.ww.guest.wins, 0);
+  assert.equal(s3.ww.host.words, 6); assert.equal(s3.ww.guest.words, 2); assert.equal(s3.ww.host.nines, 1);
+  assert.ok(s3.log[0].note.startsWith('5–1, '), s3.log[0].note);
+  assert.equal(s3.rps.host.throws + s3.rps.guest.throws + s3.rps.host.tosses + s3.rps.guest.tosses, 0, 'no RPS, and the habits don’t trip over it');
+});
+
+// Games from before version 2 (RPS winner spins, the first to five ends it) must replay exactly as they
+// did: a few hundred seeded documents, compared with tests/unit/wordwheel-golden.json (written by the code
+// before version 2). Only the fields the replay had then are compared.
+//   node tests/unit/wordwheel.mjs --write   rewrites it (only when an old-game replay change is intended)
+test('older games replay exactly as before (golden results)', () => {
+  const GOLDEN = 'tests/unit/wordwheel-golden.json';
+  const rnd = (seed) => { let a = 0x9e3779b9 ^ seed; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+  const cases = {};
+  for (let i = 0; i < 300; i++) {
+    const r = rnd(700 + i), any = (arr) => arr[Math.floor(r() * arr.length)];
+    const wheel = Math.floor(r() * W.WW_WHEELS.length), list = W.WW_WHEELS[wheel].words.split(' ');
+    const rps = i % 3 ? HOST_STARTS : { r1: { host: 'rock', guest: 'paper' }, r2: { host: 'scissors', guest: 'rock' } };
+    const starter = rps === HOST_STARTS ? 'host' : 'guest';
+    const m = { id: 'ww' + i, game: 'ww', rps, ww: i % 17 === 3 ? { by: starter === 'host' ? 'guest' : 'host', n: wheel } : { by: starter, n: wheel }, finds: {} };
+    const n = Math.floor(r() * 22);
+    for (let k = 0; k < n; k++) {
+      const by = r() < 0.03 ? 'nobody' : any(['host', 'guest']), x = r();
+      m.finds['f' + String(k).padStart(3, '0')] = x < 0.04 ? { by, up: true } : x < 0.08 ? { by, w: 'QQQQ' } : x < 0.12 ? null : { by, w: any(list.slice(0, 12)) };
+    }
+    const st = W.wwState(m);
+    cases['ww' + i] = JSON.stringify({ setup: st.setup, n: st.wheel && st.wheel.n, finds: st.finds, found: { host: [...st.found.host].sort(), guest: [...st.found.guest].sort() }, score: st.score, winner: st.winner, gaveUp: st.gaveUp });
+  }
+  if (process.argv.includes('--write')) { fs.writeFileSync(GOLDEN, JSON.stringify(cases, null, 1) + '\n'); return; }
+  const want = JSON.parse(fs.readFileSync(GOLDEN, 'utf8'));
+  const bad = Object.keys({ ...want, ...cases }).filter((k) => want[k] !== cases[k]);
+  assert.deepEqual(bad, [], 'old Word Wheel replays changed for: ' + bad.join(', '));
+  assert.ok(Object.values(want).filter((v) => JSON.parse(v).winner).length > 40, 'the golden games include plenty of finished ones');
 });
 
 console.log(`wordwheel: ${n} passed`);

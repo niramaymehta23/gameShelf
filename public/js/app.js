@@ -168,7 +168,7 @@ const notice = (kind, m) => ({ id: newId(), by: G.seat, kind, game: m.game, matc
 // level: 'easy' | 'hard' at a table with Otto (bot.js), who is in from the start
 async function startMatch(game, level) {
   const id = newId(), bot = isBotTable();
-  const ok = await write(matchPath(id), { id, game, ...(game === 'sl' ? { slamVersion: 2 } : {}), ...(game === 'hu' ? { hueVersion: 2, hueRules: null } : {}), ...(bot ? { bot: level === 'hard' ? 'hard' : 'easy' } : {}), created: Date.now(), by: G.seat, seed: rid() + rid(), rps: {}, moves: {}, shots: {}, plays: {}, fleets: {}, joined: { [G.seat]: true, [other(G.seat)]: bot }, quit: {} }, { set: true });
+  const ok = await write(matchPath(id), { id, game, ...(game === 'sl' ? { slamVersion: 2 } : {}), ...(game === 'hu' ? { hueVersion: 2, hueRules: null } : {}), ...(game === 'ww' ? wwNewMatch() : {}), ...(bot ? { bot: level === 'hard' ? 'hard' : 'easy' } : {}), created: Date.now(), by: G.seat, seed: rid() + rid(), rps: {}, moves: {}, shots: {}, plays: {}, fleets: {}, joined: { [G.seat]: true, [other(G.seat)]: bot }, quit: {} }, { set: true });
   // a new game takes the place of a saved one of the same kind
   if (ok) await write(tablePath(), { current: id, saved: { [game]: null } });
 }

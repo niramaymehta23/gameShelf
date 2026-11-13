@@ -164,8 +164,9 @@ const STATS_GAME = {
       if (!r.longest || f.w.length > r.longest.w.length) r.longest = { w: f.w };
     }
     if (!st.winner) return '';
+    // the result is the score when the race was won; words found after it (played on, or for fun) are records only
     rec[st.winner].wins++;
-    return `${st.score[st.winner]}–${st.score[other(st.winner)]}${st.gaveUp ? ' when the other gave up' : ''}, the wheel’s nine-letter word was ${st.wheel.nine[0]}`;
+    return `${st.atWin[st.winner]}–${st.atWin[other(st.winner)]}${st.gaveUp ? ' when the other gave up' : ''}, the wheel’s nine-letter word was ${st.wheel.nine[0]}`;
   },
 };
 

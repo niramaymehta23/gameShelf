@@ -915,7 +915,10 @@ body.kb-open .qf-card { padding-block: 12px 10px; gap: 8px; }
 .gbox.ww { rotate: -.7deg; }
 .ww { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 560px; margin: 0 auto; padding-top: 4px; }
 .ww-sb { flex: none; }
-.ww-sb .sb-side > b { font: 700 34px/1 var(--hand); color: var(--navy); }
+.ww-sb .ww-pts > b { font: 700 34px/1 var(--hand); color: var(--navy); }
+.ww-pts { display: flex; align-items: baseline; gap: 5px; }
+.ww-extra { font: 700 20px/1 var(--hand); color: var(--ink-mute); }
+.ww-extra:empty { display: none; }
 .ww-word { flex: none; gap: 4px; min-height: 52px; align-items: center; padding: 2px 0; }
 .ww-word .tile { width: clamp(28px, 9vw, 38px); min-height: 0; aspect-ratio: 58 / 62; font-size: clamp(19px, 6vw, 25px); border-radius: 6px; animation: tileIn .2s var(--ease-spring) both; }
 .ww-word .tile.wrong { color: var(--poppy-deep); background-color: #ecc9b8; animation: none; }
@@ -964,14 +967,17 @@ body.kb-open .qf-card { padding-block: 12px 10px; gap: 8px; }
 .ww-col + .ww-col .ww-list { color: var(--poppy-deep); }
 .ww-list li.new { animation: tileIn .32s var(--ease-spring) both; }
 .ww-list li.sending { opacity: .45; }
+.ww-list li.extra { opacity: .72; }
+.ww-list li.extra::before { content: '+'; margin-right: 2px; }
+.ww-done { width: 100%; min-height: 44px; padding-block: 7px; }
 /* the partner's words while the race is on: one inked star a letter */
 .ww-list li.hidden { display: flex; align-items: center; gap: 2px; height: 1.12em; }
 .ww-list li.hidden i { width: 11px; height: 11px; background: currentColor; opacity: .8; clip-path: polygon(50% 0, 62% 35%, 100% 38%, 70% 61%, 80% 100%, 50% 77%, 20% 100%, 30% 61%, 0 38%, 38% 35%); rotate: -8deg; }
 .ww-list li.hidden i:nth-child(even) { rotate: 7deg; scale: .92; }
 .ww-left { grid-column: 1 / -1; margin: 8px 0 0; font: 700 18px/1.15 var(--hand); color: var(--ink-soft); }
 .ww .end-area { flex: none; min-height: 0; }
-@media (max-height: 760px) { .ww { gap: 6px; } .ww-sb { padding-block: 7px; } .ww-sb .sb-side > b { font-size: 30px; } .ww-word { min-height: 46px; } }
-@media (max-height: 640px) { .ww { gap: 5px; } .ww-sb { padding-block: 5px; } .ww-sb .sb-side > b { font-size: 26px; } .ww-word { min-height: 42px; } }
+@media (max-height: 760px) { .ww { gap: 6px; } .ww-sb { padding-block: 7px; } .ww-sb .ww-pts > b { font-size: 30px; } .ww-word { min-height: 46px; } }
+@media (max-height: 640px) { .ww { gap: 5px; } .ww-sb { padding-block: 5px; } .ww-sb .ww-pts > b { font-size: 26px; } .ww-word { min-height: 42px; } }
 
 /* ================= Word Slam: letter cards on cream paper ================= */
 .gbox.sl { rotate: 1deg; }

@@ -272,11 +272,12 @@ const GAMES = {
     name: 'Word Wheel', cls: 'ww', art: 'art/box-ww.png',
     starter: { line: (me, P) => (me ? 'You spin the wheel, then you both race.' : `${P} spins the wheel, then you both race.`), go: 'To the wheel' },
     howTo: [
-      { t: 'Who spins', d: 'Rock, paper, scissors, best of three. The winner spins the wheel: nine letters round a circle. You both get the same wheel.', art: 'art/rps-rock.png' },
+      { t: 'Nine letters', d: 'No rock, paper, scissors here: the wheel spins in once you’re both at it. Nine letters round a circle, the same on both phones.', art: 'art/box-ww.png' },
       { t: 'Swipe a word', d: 'Put a finger on a letter, slide across the others and let go. Slide back to take off the last letter. Each letter on the wheel goes in a word once: two As on the wheel, two As in the word.' },
       { t: 'What counts', d: 'Any word of four letters or more from the wheel’s letters, in any order. No plurals or names. Every wheel hides a nine-letter word.' },
-      { t: 'First to five', d: 'You each find your own words, and you can both find the same one. Your partner’s words show as stars until the race is over.' },
-      { t: 'Stuck?', d: 'Shuffle turns the letters round. Once you have three words, the bulb shows the first letter of a word you haven’t found, then the second: two letters a game. The flag gives up, and your partner wins.' },
+      { t: 'First to five wins', d: 'You each find your own words, and you can both find the same one. Your partner’s words show as stars until you’re both done.' },
+      { t: 'Then play on', d: 'The game stays open. The winner can find more just for fun: they don’t change the result. The other plays on to five, or taps I’m done. Then you both see every word.' },
+      { t: 'Stuck?', d: 'Shuffle turns the letters round. Once you have three words, the bulb shows the first letter of a word you haven’t found, then the second: two letters a game. Before anyone has five, the flag gives up, and your partner wins.' },
     ],
   },
   sl: {
@@ -311,6 +312,7 @@ const GAMES = {
 // The same steps show before every new game, behind the ? in a game, and on the shelf.
 function howToList(key) {
   let steps = key === 'hu' ? hueRuleSteps(G.match?.game === 'hu' ? G.match : null) : GAMES[key].howTo;
+  if (key === 'ww' && G.match?.game === 'ww' && G.match.wwVersion !== 2) steps = WW_V1_STEPS;
   if (key === 'sl' && G.match?.game === 'sl' && G.match.slamVersion !== 2) {
     steps = steps.map((step, i) => i === 0 ? { ...step, d: 'This saved game uses the original rules: RPS winner first, then take turns.' }
       : i === 3 ? { ...step, d: 'Empty your hand first to win. Pass only when blocked. Two consecutive passes end this saved game: fewest cards wins, or a draw with equal hands. Start a new game for free-for-all rules.' } : step);
@@ -452,7 +454,7 @@ Screens.match = () => {
     update() {
       const m = G.match; if (!m) return;
       const st = rpsState(m);
-      const want = !howToDone ? 'howto' : (!st.starter || !introDone) ? 'rps' : (m.game === 'hu' && m.hueVersion === 2 && !m.hueRules) ? 'hue-rules' : (m.game === 'qf' && !qfSetup(m)) ? 'qf-setup' : (m.game === 'ww' && !wwSetup(m)) ? 'ww-spin' : (m.game === 'sw' && !swSetup(m)) ? 'sw-setup' : m.game;
+      const want = !howToDone ? 'howto' : (!st.starter || !introDone) && !wwSkipsRPS(m) ? 'rps' : (m.game === 'hu' && m.hueVersion === 2 && !m.hueRules) ? 'hue-rules' : (m.game === 'qf' && !qfSetup(m)) ? 'qf-setup' : (m.game === 'ww' && !wwSetup(m)) ? 'ww-spin' : (m.game === 'sw' && !swSetup(m)) ? 'sw-setup' : m.game;
       if (want !== phaseName) setPhase(want);
       phase && phase.update(m);
     },
@@ -491,6 +493,7 @@ Screens.match = () => {
     const m = G.match;
     const over = phase && phase.isOver && phase.isOver();
     if (over || !hasProgress(m)) { backToShelf(); return; } // nothing to save yet
+    if (phase && phase.leave && phase.leave()) return; // the game asks in its own words (Word Wheel, once the race is won)
     if (isBotTable()) {
       openSheet({
         title: 'Leave this game?',
