@@ -54,7 +54,7 @@ const Bot = {
     const c = this.ctl, m = G.match;
     if (!c || c.dead || !m || m.id !== c.id) return;
     try {
-      if (!rpsState(m).starter) { botRPS(c.ctx, m); return; }
+      if (!rpsState(m).starter && !wwSkipsRPS(m)) { botRPS(c.ctx, m); return; } // new Word Wheel games have no RPS
       if (!c.impl) c.impl = globalThis[BOT_GAMES[m.game]](c.ctx);
       c.impl.update(m);
     } catch (e) { console.error('bot', e); }

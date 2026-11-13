@@ -9,7 +9,7 @@ const extra = {
   Pref: { get: () => null, set: () => {} },
   botBetween: (rng, lo, hi) => lo + (hi - lo) * rng(),
 };
-const W = load(['rps.js', 'hues.js', 'wheels.js', 'wordwheel.js'], ['wwState', 'wwBotWord', 'wwBotGap', 'wwBot', 'wwPick', 'WW_WHEELS', 'WW_BOT_GAP', 'WW_TO'], extra);
+const W = load(['rps.js', 'hues.js', 'wheels.js', 'wordwheel.js'], ['wwState', 'wwBotWord', 'wwBotGap', 'wwBot', 'wwPick', 'WW_WHEELS', 'WW_BOT_GAP', 'WW_BOT_EXTRAS', 'WW_TO'], extra);
 let n = 0;
 const test = async (title, fn) => { await fn(); console.log('  ok ' + title); n++; };
 
@@ -21,6 +21,8 @@ const GUEST_STARTS = { r1: { host: 'rock', guest: 'paper' }, r2: { host: 'rock',
 const HOST_STARTS = { r1: { host: 'rock', guest: 'scissors' }, r2: { host: 'paper', guest: 'rock' } };
 const finds = (list) => Object.fromEntries(list.map(([by, w], i) => ['f' + String(i).padStart(3, '0'), { by, w }]));
 const game = (wheel, list = [], rps = GUEST_STARTS) => ({ id: 'x', game: 'ww', rps, ww: { by: rps === GUEST_STARTS ? 'guest' : 'host', n: wheel }, finds: finds(list) });
+// version 2: no RPS, you (host) opened it, both at the wheel unless `here` says otherwise
+const game2 = (wheel, list = [], here = { host: true, guest: true }) => ({ id: 'x', game: 'ww', wwVersion: 2, ww: { by: 'host', n: wheel }, here, finds: finds(list) });
 
 // A pretend ctx: timers run on a pretend clock, and tx applies the patch to the document at once.
 function fakeCtx(doc, { level = 'hard', seed = 1, seat = 'guest', phase = 'ww' } = {}) {
@@ -35,10 +37,13 @@ function fakeCtx(doc, { level = 'hard', seed = 1, seat = 'guest', phase = 'ww' }
     async tx(fn) {
       const patch = fn(doc.m); if (!patch) return false;
       for (const k in patch) { const f = k.split('.')[1]; doc.m = { ...doc.m, finds: { ...doc.m.finds, [f]: patch[k] } }; ctx.claims.push({ at: t, ...patch[k] }); }
+      bot && bot.update(doc.m); // as the snapshot would
       return true;
     },
     choose(field, value) { ctx.chosen = { field, value }; doc.m = { ...doc.m, [field]: value }; return Promise.resolve(true); },
   };
+  let bot = null;
+  ctx.attach = (b) => { bot = b; return b; };
   // run the pretend clock forward, firing timers (and letting promises settle) as it goes
   ctx.run = async (until) => {
     while (true) {
@@ -135,6 +140,53 @@ await test('Otto spins the wheel only when he won rock, paper, scissors', async 
   W.wwBot(c2).update(theirs.m);
   await c2.run(5000);
   assert.equal(c2.chosen, null);
+});
+
+await test('new games: Otto never throws RPS or spins, and waits for you to reach the wheel', async () => {
+  const doc = { m: game2(5, [], { guest: true }) };
+  const ctx = fakeCtx(doc);
+  W.wwBot(ctx).update(doc.m);
+  await ctx.run(5 * 60 * 1000);
+  assert.equal(ctx.claims.length, 0, 'not before you’re at the wheel');
+  assert.equal(ctx.chosen, null);
+  const noWheel = { m: { id: 'x', game: 'ww', wwVersion: 2, finds: {} } };
+  const c2 = fakeCtx(noWheel);
+  W.wwBot(c2).update(noWheel.m);
+  await c2.run(5000);
+  assert.equal(c2.chosen, null, 'a new game’s wheel comes with it: Otto never spins one');
+});
+
+await test('you won: Otto plays on at his pace to five, and never stops early', async () => {
+  const words = W.WW_WHEELS[8].words.split(' ');
+  for (const level of ['easy', 'hard']) {
+    const doc = { m: game2(8, [['guest', words[1]], ...words.slice(2, 7).map((w) => ['host', w])]) };
+    const ctx = fakeCtx(doc, { level, seed: level === 'hard' ? 6 : 9 });
+    ctx.attach(W.wwBot(ctx)).update(doc.m);
+    await ctx.run(30 * 60 * 1000);
+    const st = W.wwState(doc.m);
+    assert.equal(st.winner, 'host'); assert.equal(st.over, true);
+    assert.equal(st.score.guest, W.WW_TO);
+    assert.equal(ctx.claims.length, W.WW_TO - 1);
+    assert.ok(ctx.claims.every((c) => c.w && !c.up), 'he never says he’s done');
+  }
+});
+
+await test('Otto won: a few words for fun (at most WW_BOT_EXTRAS), then he’s done and you play on', async () => {
+  const counts = new Set();
+  for (let seed = 1; seed <= 24; seed++) {
+    const doc = { m: game2(13) };
+    const ctx = fakeCtx(doc, { level: 'hard', seed });
+    ctx.attach(W.wwBot(ctx)).update(doc.m);
+    await ctx.run(60 * 60 * 1000);
+    const st = W.wwState(doc.m);
+    assert.equal(st.winner, 'guest'); assert.equal(st.over, false, 'the game waits for you');
+    assert.equal(st.stopped.guest, true);
+    assert.equal(ctx.claims[ctx.claims.length - 1].up, true, 'his last word is I’m done');
+    assert.ok(st.extras.guest <= W.WW_BOT_EXTRAS);
+    assert.equal(ctx.claims.length, W.WW_TO + st.extras.guest + 1);
+    counts.add(st.extras.guest);
+  }
+  assert.ok(counts.size >= 3, 'sometimes none, sometimes a few: ' + [...counts]);
 });
 
 console.log(`bot-ww: ${n} passed`);

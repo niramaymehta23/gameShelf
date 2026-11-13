@@ -12,13 +12,15 @@ const endCard = (p, timeout = 20000) => p.locator('#sheet .panel', { hasText: 'R
 
 // Opens a game from the shelf at a level, reads past the how-to card, and plays RPS against Otto
 // (always Rock: Otto throws at random) until someone has won it. Returns whether you won.
+// Word Wheel has no RPS: it goes straight to the game.
 async function open(p, game, level, name) {
   await p.locator('.gbox.' + game).click();
   await sheetBtn(p, 'Play ' + level);
   await p.locator('.howto-card').waitFor({ timeout: 8000 });
   await gotIt(p);
-  await p.locator('.choices').waitFor();
   check(await state(p, 'G.match.joined.guest === true && G.match.bot') === level.toLowerCase(), `${name}: Otto is in from the start, at ${level}`);
+  if (game === 'ww') { await until(p, () => G.phase === 'ww', null, 10000); return false; }
+  await p.locator('.choices').waitFor();
   for (let i = 0; i < 30 && !(await state(p, '!!rpsState(G.match).starter')); i++) {
     const n = await state(p, 'rpsState(G.match).rounds.length');
     await p.locator('.choices:not(.locked)').waitFor({ timeout: 10000 });
@@ -187,8 +189,9 @@ try {
   await backToShelf(p);
 
   console.log('Word Wheel (Hard)');
-  if (await open(p, 'ww', 'Hard', 'Word Wheel')) await p.locator('.qf-go').click();
-  await p.locator('.ww-wheel, .ww').first().waitFor({ timeout: 15000 });
+  await open(p, 'ww', 'Hard', 'Word Wheel');
+  check(await state(p, 'G.match.wwVersion === 2 && !Object.keys(G.match.rps || {}).length && G.match.here.guest === true'), 'Word Wheel: no rock, paper, scissors, and Otto is at the wheel from the start');
+  await p.locator('.ww-wheel').waitFor({ timeout: 15000 });
   await until(p, () => wwState(G.match).found?.guest?.size >= 1, null, 40000);
   check(true, 'Otto finds words on his own');
   await snap(p, 'bot-09-wordwheel', 300);
@@ -199,9 +202,18 @@ try {
     await until(p, (n) => wwState(G.match).found[G.seat].size > n || !!wwState(G.match).winner, n, 8000);
     await sleep(300);
   }
-  await endCard(p);
   check(await state(p, 'wwState(G.match).winner') === 'host', 'five quick words beat Otto to the finish');
-  await backToShelf(p);
+  await until(p, () => G.table.results[G.matchId]?.w === 'host', null, 8000);
+  check(await state(p, '!wwState(G.match).over') && await p.locator('#sheet').isHidden(), 'the win is recorded, and the game stays open for Otto');
+  const ottoHad = await state(p, 'wwState(G.match).score.guest');
+  await until(p, (n) => wwState(G.match).score.guest > n, ottoHad, 40000);
+  check(true, 'Otto plays on after you won');
+  await snap(p, 'bot-09b-wordwheel-playing-on', 300);
+  await p.locator('#bar [aria-label="Back to the shelf"]').click();
+  await p.locator('#sheet .panel', { hasText: 'Otto is still finding words' }).waitFor({ timeout: 4000 });
+  await sheetBtn(p, 'Leave');
+  await p.locator('.gbox').first().waitFor({ timeout: 8000 });
+  await sleep(300);
 
   console.log('Word Slam (Easy)');
   await open(p, 'sl', 'Easy', 'Word Slam');

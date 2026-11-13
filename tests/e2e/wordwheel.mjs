@@ -1,14 +1,16 @@
-// Word Wheel on two phones against the emulators: the RPS winner spins, both phones get the same
-// wheel, words are made by swiping across the letters (real pointer moves, routed round the rim so
+// Word Wheel on two phones against the emulators: no rock, paper, scissors (the wheel comes with the
+// game, and the race waits until both phones are at it), both phones get the same wheel, words are made by swiping across the letters (real pointer moves, routed round the rim so
 // they don't brush other letters), sliding back takes a letter off, the keyboard can't use a letter
 // more often than it's on the wheel, short words, non-words and your own words again are refused
 // without being written, the partner's
 // words show as stars until the end (and can still be found), the keyboard types too, and the first to
-// five wins on both phones with the result recorded. Hints open at three words (two letters a game);
-// in a rematch the loser of RPS gives up, and the other wins on both phones.
+// five wins with the result recorded at once, but the game stays open: the winner's further words are
+// extras, the loser plays on to five (still seeing only stars), and only then the end card comes up on
+// both phones. Hints open at three words (two letters a game); in a rematch B gives up, and A wins on both
+// phones; in another, A wins and says I'm done, then B says I'm done too, and that ends it.
 //   run by npm run test:e2e (or: node tests/e2e/wordwheel.mjs with npm start running)
 import assert from 'node:assert/strict';
-import { twoPhones, URL, sleep, snap as shot, until, setUpTable, rpsRound, junk } from './lib.mjs';
+import { twoPhones, URL, sleep, snap as shot, until, setUpTable, junk } from './lib.mjs';
 const { browser, a, b, errors } = await twoPhones();
 const snap = (p, name) => shot(p, name, 350);
 const ok = (msg) => console.log('  ok ' + msg);
@@ -53,6 +55,15 @@ async function claim(p, word) {
   await Promise.all([a, b].map((q) => has(q, seat, word)));
 }
 const theirList = (p) => p.locator('.ww-col').nth(1).locator('li');
+const raceOn = (p) => until(p, () => document.querySelector('.ww-wheel') && /each letter once/.test(document.querySelector('.ww-status').textContent));
+// A opens a new game (from the shelf, or Rematch on the end card), B joins; both read past the how-to
+async function newGame(rematch) {
+  if (rematch) await a.locator('#sheet').getByRole('button', { name: 'Rematch' }).click();
+  else { await a.locator('.gbox.ww').click(); await a.locator('#sheet').getByRole('button', { name: 'Play Word Wheel' }).click(); }
+  await b.locator('#sheet').getByRole('button', { name: 'Join' }).click();
+  for (const p of [a, b]) { await p.locator('.howto-card').waitFor(); await p.locator('.howto-card').getByRole('button', { name: 'Got it' }).click(); }
+  await Promise.all([a, b].map(raceOn));
+}
 
 try {
   await Promise.all([a, b].map((p) => p.goto(URL)));
@@ -61,22 +72,26 @@ try {
   await snap(a, 'ww-01-shelf');
   ok('Word Wheel is available among the seven games on the shelf');
 
-  // ---- open it, RPS, the winner spins ----
+  // ---- open it: no RPS, the wheel comes with the game, the race waits for both ----
   await a.locator('.gbox.ww').click(); await a.locator('#sheet').getByRole('button', { name: 'Play Word Wheel' }).click();
   await b.locator('#sheet').getByRole('button', { name: 'Join' }).click();
-  for (const p of [a, b]) { await p.locator('.howto-card').waitFor(); await p.locator('.howto-card').getByRole('button', { name: 'Got it' }).click(); }
-  await rpsRound(a, b, 'Rock', 'Scissors'); await rpsRound(a, b, 'Paper', 'Rock');
-  await Promise.all([a, b].map((p) => p.locator('.ww-spin').waitFor({ timeout: 10000 })));
-  assert.equal(await b.getByRole('button', { name: 'Spin the wheel' }).count(), 0, 'only the RPS winner spins');
-  await snap(a, 'ww-02-spin');
-  await a.getByRole('button', { name: 'Spin the wheel' }).click();
-  await Promise.all([a, b].map((p) => until(p, () => document.querySelector('.ww-wheel') && !/Spinning/.test(document.querySelector('.ww-status').textContent))));
+  for (const p of [a, b]) await p.locator('.howto-card').waitFor();
+  assert.ok((await a.locator('.howto-card').innerText()).includes('No rock, paper, scissors here'));
+  await a.locator('.howto-card').getByRole('button', { name: 'Got it' }).click();
+  await until(a, () => document.querySelector('.ww-wheel') && document.querySelector('.ww-status').textContent === 'Waiting for Saharsh…');
+  assert.equal(await a.locator('.ww-shuffle').isDisabled(), true, 'nobody plays before both are at the wheel');
+  assert.equal((await a.locator('.ww-l').allInnerTexts()).join(''), '', 'and no peeking at the letters meanwhile');
+  await snap(a, 'ww-02-waiting');
+  await b.locator('.howto-card').getByRole('button', { name: 'Got it' }).click();
+  await Promise.all([a, b].map(raceOn));
+  const m0 = await a.evaluate(() => ({ v: G.match.wwVersion, rps: Object.keys(G.match.rps || {}).length, by: G.match.ww.by, phases: G.phase }));
+  assert.deepEqual(m0, { v: 2, rps: 0, by: 'host', phases: 'ww' }, 'no RPS: whoever opened it picked the wheel');
   assert.equal(await lettersOn(a), await lettersOn(b), 'the same nine letters on both phones');
   const wheel = await wheelOf(a);
   assert.equal(await lettersOn(a), [...wheel.l].sort().join(''));
   assert.equal(await a.locator('.ww-l.mid').count(), 0, 'no middle letter: all nine are on the ring');
   assert.equal(await status(a), 'Four letters or more, each letter once');
-  ok(`A spun wheel ${await a.evaluate(() => G.match.ww.n)}: ${wheel.l}, ${wheel.words.length} words`);
+  ok(`no RPS: the game came with wheel ${await a.evaluate(() => G.match.ww.n)} (${wheel.l}, ${wheel.words.length} words), and the race waited for both`);
 
   // ---- refusals: nothing is written ----
   await swipe(a, wheel.l.slice(0, 3));
@@ -167,28 +182,52 @@ try {
   await claim(a, clueWord);
   assert.equal(await a.locator('.ww-word .tile.clue').count(), 0, 'the hint goes once its word is found');
   await claim(a, await fresh(a));
-  await a.locator('#sheet .panel').waitFor({ timeout: 8000 }); await b.locator('#sheet .panel').waitFor({ timeout: 8000 });
-  assert.ok((await a.locator('#sheet').innerText()).includes('You win, 5–2!'));
-  assert.ok((await b.locator('#sheet').innerText()).includes('Niramay wins, 5–2'));
-  assert.ok((await a.locator('#sheet').innerText()).includes('nine-letter word was'));
+  // A has five: the result is recorded at once, but the game stays open for B
   await until(a, () => G.table.results[G.matchId] && G.table.results[G.matchId].w === 'host');
-  // the race over, the words come out from under the stars
+  await until(b, () => /Niramay won, 5–2/.test(document.querySelector('.ww-status').textContent));
+  await sleep(1200);
+  assert.equal(await a.locator('#sheet').isHidden(), true, 'no end card yet');
+  assert.equal(await b.locator('#sheet').isHidden(), true);
+  await until(a, () => document.querySelector('.ww-status').textContent === 'You won! More words are just for fun', null, 6000);
+  await until(b, () => document.querySelector('.ww-status').textContent === 'Niramay won. Play on to 5!', null, 6000);
+  assert.ok(await b.locator('.ww-done').isVisible() && await a.locator('.ww-done').isVisible(), 'I’m done on both phones');
+  assert.equal(await b.locator('.ww-give').isHidden(), true, 'the flag makes way for it');
+  assert.equal(await theirList(b).count(), 5); assert.equal(await theirList(b).locator('li:not(.hidden)').count(), 0, 'B still sees only stars');
+  assert.ok(!(await b.locator('.ww-found').innerText()).includes(clueWord));
+  // A finds one more, for fun: it doesn't score, and B sees it as a star marked extra
+  const fun = await fresh(a);
+  await claim(a, fun);
+  assert.equal(await a.locator('.ww-col').first().locator('li.extra').innerText(), fun);
+  assert.equal(await a.locator('.ww-sb .sb-side').first().locator('b').innerText(), '5');
+  assert.equal(await a.locator('.ww-sb .ww-extra').first().innerText(), '+1');
+  await until(b, () => document.querySelectorAll('.ww-col:nth-child(3) li.hidden.extra').length === 1);
+  assert.equal(await b.locator('.ww-sb .sb-side.right b').innerText(), '5');
+  await snap(a, 'ww-07-extra');
+  // B plays on: three more words make five, and only then is it over
+  for (let k = 0; k < 2; k++) await claim(b, await fresh(b));
+  assert.equal(await b.locator('.ww-sb .sb-side').first().locator('b').innerText(), '4');
+  await snap(b, 'ww-07-playing-on');
+  await claim(b, await fresh(b));
+  await a.locator('#sheet .panel').waitFor({ timeout: 8000 }); await b.locator('#sheet .panel').waitFor({ timeout: 8000 });
+  const endA = await a.locator('#sheet').innerText(), endB = await b.locator('#sheet').innerText();
+  assert.ok(endA.includes('You win, 5–2!'), endA);
+  assert.ok(endA.includes('Saharsh found 3 more after that. You found 1 more for fun.'), endA);
+  assert.ok(endB.includes('Niramay wins, 5–2'), endB);
+  assert.ok(endA.includes('nine-letter word was'));
+  assert.equal(await a.evaluate(() => G.table.results[G.matchId].w), 'host', 'the result didn’t change');
+  // the game over, the words come out from under the stars
   assert.equal(await theirList(a).locator('i').count(), 0);
   assert.ok((await a.locator('.ww-col').nth(1).innerText()).includes(w2));
   assert.equal(await theirList(b).locator('i').count(), 0);
   assert.ok((await b.locator('.ww-col').nth(1).innerText()).includes(clueWord));
-  await snap(b, 'ww-07-end');
+  assert.ok((await b.locator('.ww-col').nth(1).innerText()).includes(fun));
+  await snap(b, 'ww-08-end');
   for (const p of [a, b]) assert.equal(await junk(p), null);
-  ok('first to five wins on both phones, the result is recorded, and both lists are shown');
+  ok('first to five wins and is recorded; B played on to five behind stars while A found one for fun; then the end card');
 
   // ---- a rematch: B gives up ----
   const first = await a.evaluate(() => G.matchId);
-  await a.locator('#sheet').getByRole('button', { name: 'Rematch' }).click();
-  await b.locator('#sheet').getByRole('button', { name: 'Join' }).click();
-  for (const p of [a, b]) { await p.locator('.howto-card').waitFor(); await p.locator('.howto-card').getByRole('button', { name: 'Got it' }).click(); }
-  await rpsRound(a, b, 'Rock', 'Scissors'); await rpsRound(a, b, 'Paper', 'Rock');
-  await a.getByRole('button', { name: 'Spin the wheel' }).click();
-  await Promise.all([a, b].map((p) => until(p, () => document.querySelector('.ww-wheel') && !/Spinning/.test(document.querySelector('.ww-status').textContent))));
+  await newGame(true);
   await claim(a, await fresh(a));
   await b.locator('.ww-give').click();
   await b.locator('#sheet').getByRole('button', { name: 'Keep going' }).click();
@@ -200,11 +239,44 @@ try {
   await b.locator('#sheet .panel', { hasText: 'You gave up, 0–1' }).waitFor({ timeout: 8000 });
   await until(a, (f) => G.matchId !== f && G.table.results[G.matchId] && G.table.results[G.matchId].w === 'host', first);
   assert.equal(await b.locator('.ww-status').innerText(), 'You gave up');
-  await snap(b, 'ww-08-gave-up');
-  await a.locator('#sheet').getByRole('button', { name: 'Back to the shelf' }).click();
-  await snap(a, 'ww-09-shelf');
+  await snap(b, 'ww-09-gave-up');
   for (const p of [a, b]) assert.equal(await junk(p), null);
-  ok('B gave up the rematch: A wins on both phones, and it is recorded');
+  ok('B gave up the rematch: A wins on both phones at once, and it is recorded');
+
+  // ---- another: A wins and says I'm done; B tries to leave, then says I'm done too ----
+  const second = await a.evaluate(() => G.matchId);
+  await newGame(true);
+  await until(a, (s) => G.matchId !== s, second);
+  for (let k = 0; k < 4; k++) await claim(a, await fresh(a));
+  await claim(b, await fresh(b));
+  await claim(a, await fresh(a));
+  await until(a, () => G.table.results[G.matchId]?.w === 'host');
+  await a.locator('.ww-done').click();
+  await until(a, () => wwState(G.match).stopped[G.seat]);
+  await until(a, () => document.querySelector('.ww-status').textContent === 'Waiting for Saharsh to finish…', null, 6000);
+  assert.equal(await a.locator('.ww-done').count(), 0);
+  assert.equal(await a.locator('.ww-shuffle').isDisabled(), true, 'done means done: no more extras');
+  assert.equal(await b.evaluate(() => wwState(G.match).over), false, 'B still plays on');
+  await claim(b, await fresh(b));
+  await snap(a, 'ww-10-waiting');
+  // the back button asks first, in Word Wheel's own words
+  await b.locator('#bar [aria-label="Back to the shelf"]').click();
+  await b.locator('#sheet .panel', { hasText: 'Niramay won 5–1' }).waitFor();
+  await snap(b, 'ww-10-leave');
+  await b.locator('#sheet').getByRole('button', { name: 'Keep playing' }).click();
+  await sleep(300);
+  await b.locator('.ww-done').click();
+  await b.locator('#sheet .panel', { hasText: 'Stop here?' }).waitFor();
+  await b.locator('#sheet').getByRole('button', { name: 'I’m done', exact: true }).click();
+  await a.locator('#sheet .panel', { hasText: 'You win, 5–1!' }).waitFor({ timeout: 8000 });
+  await b.locator('#sheet .panel', { hasText: 'Niramay wins, 5–1' }).waitFor({ timeout: 8000 });
+  assert.ok((await b.locator('#sheet').innerText()).includes('You found 1 more after that.'));
+  assert.equal(await theirList(b).locator('i').count(), 0, 'both lists are out');
+  assert.equal(await b.evaluate(() => wwState(G.match).score.guest), 2);
+  await a.locator('#sheet').getByRole('button', { name: 'Back to the shelf' }).click();
+  await snap(a, 'ww-11-shelf');
+  for (const p of [a, b]) assert.equal(await junk(p), null);
+  ok('A won and said I’m done (no more extras); B played on, then said I’m done: the end card on both');
   assert.deepEqual(errors, []);
   ok('no browser errors');
 } catch (e) {
