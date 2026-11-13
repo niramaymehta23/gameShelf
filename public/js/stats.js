@@ -192,6 +192,8 @@ const statsDash = '–';
 const statsPct = (x) => (x == null ? statsDash : Math.round(x * 100) + '%');
 const statsSecs = (ms) => (ms == null ? statsDash : (ms / 1000).toFixed(2) + ' s');
 const statsNum = (n) => (n == null ? statsDash : String(n));
+// a Sharp Wits level game's best run, as a time when it got through every level
+const statsAllLevels = (best, g) => (best && best.n >= SW_GAMES[g].to ? best.ms : null);
 function statsFavourite(counts) {
   const top = Math.max(...STATS_HANDS.map((k) => counts[k]));
   if (!top) return statsDash;
@@ -322,14 +324,16 @@ function statsView(s) {
 
   if (s.played.sw) out.push(section('Sharp Wits', duels([
     ['Wins', (x) => s.sw[x].wins, statsNum, 'hi'],
-    ['Fastest Odd One Out', (x) => s.sw[x].spot, statsSecs, 'lo'],
-    ['Copycat: furthest level', (x) => s.sw[x].copy && s.sw[x].copy.n, statsNum, 'hi'],
+    ['Fastest Spot the Difference', (x) => s.sw[x].spot, statsSecs, 'lo'],
+    ['Follow the Dots: furthest level', (x) => s.sw[x].copy && s.sw[x].copy.n, statsNum, 'hi'],
+    ['Fastest Follow the Dots', (x) => statsAllLevels(s.sw[x].copy, 'copy'), statsSecs, 'lo'],
     ['Fastest True Colours', (x) => s.sw[x].ink, statsSecs, 'lo'],
     ['Fastest Number Hunt', (x) => s.sw[x].hunt, statsSecs, 'lo'],
     ['Fastest Odd Shade', (x) => s.sw[x].shade, statsSecs, 'lo'],
     ['Fastest Pairs', (x) => s.sw[x].pairs, statsSecs, 'lo'],
     ['Fastest Which Way', (x) => s.sw[x].way, statsSecs, 'lo'],
-    ['Flashback: furthest level', (x) => s.sw[x].flash && s.sw[x].flash.n, statsNum, 'hi'],
+    ['Memory Grid: furthest level', (x) => s.sw[x].flash && s.sw[x].flash.n, statsNum, 'hi'],
+    ['Fastest Memory Grid', (x) => statsAllLevels(s.sw[x].flash, 'flash'), statsSecs, 'lo'],
     ['Wrong taps', (x) => s.sw[x].misses, statsNum],
   ])));
 

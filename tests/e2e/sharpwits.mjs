@@ -1,12 +1,13 @@
 // Sharp Wits on two phones against the emulators: the RPS winner picks the game, then four races.
 //   Number Hunt: a wrong tap holds you up; a reload keeps your progress and your clock; once A has
 //     finished, B's phone concedes when its own clock passes A's time.
-//   Copycat: the dots play, you tap them back; B clears more levels than A, who taps a wrong dot.
-//   Odd One Out: both panels, one and then two changes, a wrong tap; A finishes all ten.
+//   Follow the Dots: the dots play, you tap them back; A taps a wrong dot on level 3, takes the second's
+//     penalty, watches the level again and still gets through all eight; B's phone then concedes.
+//   Spot the Difference: both panels, one and then two changes, a wrong tap; A finishes all ten.
 //   True Colours: A gives up after five cards; B wins as soon as B is ahead.
 //   Then, from ready-made matches (RPS already played): Odd Shade with a wrong tap; Pairs with a
-//   mismatch and a reload that keeps the found pairs up; Which Way raced by both; Flashback, where
-//   B clears more levels than A.
+//   mismatch and a reload that keeps the found pairs up; Which Way raced by both; Memory Grid, where A
+//   taps a wrong square on level 3, sees the level again and finishes all eight.
 // Then the stats sheet has a Sharp Wits section. Screens at 390×844 and 320×640.
 //   run by npm run test:e2e (or: node tests/e2e/sharpwits.mjs with npm start running)
 import assert from 'node:assert/strict';
@@ -49,7 +50,7 @@ async function direct(g) {
   for (const p of [a, b]) await p.evaluate((id) => { Pref.set('intro:' + id, '1'); Pref.set('howto:' + id, '1'); }, id);
   await a.evaluate(async ({ id, g }) => {
     await Net.doc(matchPath(id)).set({ id, game: 'sw', seed: 'e2e-' + id, by: 'host', created: Date.now(), joined: { host: true, guest: true },
-      rps: { r1: { host: 'rock', guest: 'scissors' }, r2: { host: 'paper', guest: 'rock' } }, sw: { by: 'host', g }, laps: {} });
+      rps: { r1: { host: 'rock', guest: 'scissors' }, r2: { host: 'paper', guest: 'rock' } }, sw: swPick('host', g), laps: {} });
     await Net.doc(tablePath()).update({ current: id });
   }, { id, g });
   await Promise.all([a, b].map(racing));
@@ -57,6 +58,13 @@ async function direct(g) {
 }
 // tap Number Hunt numbers in order
 async function hunt(p, from, to) { for (let k = from; k <= to; k++) await p.locator(`.sw-cell[data-n="${k}"]`).click(); }
+// a level game's wrong tap: the status says so, the clock takes the penalty, and the level plays again
+async function retried(p, what) {
+  await until(p, () => document.querySelector('.sw-status').textContent.includes('+1 s. Watch again') && !!document.querySelector('.sw-clock.pen'));
+  assert.equal((await sw(p)).host.end, null, what + ': a wrong tap doesn’t end the run');
+}
+// the host's level-3 lap took the penalty on top of the tapping
+const penalised = (p) => p.evaluate(() => { const l = G.match.laps; return l.h002.ms - l.h001.ms >= SW_PENALTY && l.h002.x === 1; });
 
 try {
   await Promise.all([a, b].map((p) => p.goto(URL)));
@@ -115,10 +123,11 @@ try {
   for (const p of [a, b]) assert.equal(await junk(p), null);
   ok('A tapped all 25; B conceded on its own clock; both phones agree and it is recorded');
 
-  // ---- game 2: B wins RPS and picks Copycat ----
+  // ---- game 2: B wins RPS and picks Follow the Dots ----
   await rematch(a);
   await openGame(a, b, [['Rock', 'Scissors'], ['Paper', 'Rock']]);
-  await pick(b, 'copy', 'Copycat');
+  await pick(b, 'copy', 'Follow the Dots');
+  assert.equal((await a.evaluate(() => G.match.sw.v)), 2, 'a new pick has the retry');
   const seq = await a.evaluate(() => swCopy(G.match).seq);
   assert.deepEqual(seq, await b.evaluate(() => swCopy(G.match).seq), 'the same dots and sequence on both phones');
   await until(a, () => !!document.querySelector('.sw-dot.lit'));
@@ -133,25 +142,31 @@ try {
   }
   const tappedA = await a.evaluate(() => swCopy(G.match).dots.length);
   assert.equal(tappedA, 7);
-  await Promise.all([(async () => { await level(b, 3); await level(b, 4); await level(b, 5); })(), (async () => { await level(a, 3); await snap(a, 'sw-07-copy-turn'); await level(a, 4); })()]);
+  // B clears two levels and then just sits on level 3, its clock running
+  await Promise.all([(async () => { await level(b, 3); await level(b, 4); })(), (async () => { await level(a, 3); await snap(a, 'sw-07-copy-turn'); await level(a, 4); })()]);
   await atSmallPhone(a, 'sw-07-copy');
   await level(a, 5, 2); // A taps a wrong dot on level 3
-  await until(a, () => swState(G.match).run.host.end === 'fail');
-  await snap(a, 'sw-08-copy-out');
+  await retried(a, 'Follow the Dots');
+  await snap(a, 'sw-08-copy-retry');
+  await until(a, () => !!document.querySelector('.sw-dot.lit'), undefined, 8000);
+  await snap(a, 'sw-08-copy-lit');
+  for (let len = 5; len <= 10; len++) await level(a, len);
   await endSheets();
   const s2 = await sw(b);
-  assert.equal(s2.winner, 'guest'); assert.equal(s2.host.n, 2); assert.ok(s2.guest.n >= 3);
-  assert.ok((await a.locator('#sheet').innerText()).includes('out on level 3 (2 cleared'));
-  ok('Copycat: B cleared three levels, A went out on level 3, so B wins');
+  assert.equal(s2.winner, 'host'); assert.equal(s2.host.end, 'all'); assert.equal(s2.host.x, 1); assert.equal(s2.guest.end, 'out');
+  assert.ok(await penalised(a), 'the wrong dot cost a second on level 3');
+  assert.ok((await a.locator('#sheet').innerText()).includes('all 8 levels in'));
+  assert.ok((await a.locator('#sheet').innerText()).includes('(1 wrong, +1 s)'));
+  ok('Follow the Dots: A tapped a wrong dot on level 3, took a second, saw it again and finished all eight; B conceded');
 
-  // ---- game 3: A picks Odd One Out and spots all ten ----
+  // ---- game 3: A picks Spot the Difference and spots all ten ----
   await rematch(b);
   // b opened it this time, so a joins
   await a.locator('#sheet').getByRole('button', { name: 'Join' }).click();
   for (const p of [a, b]) { await p.locator('.howto-card').waitFor(); await p.locator('.howto-card').getByRole('button', { name: 'Got it' }).click(); }
   await rpsRound(a, b, 'Paper', 'Rock'); await rpsRound(a, b, 'Paper', 'Rock');
   await Promise.all([a, b].map((p) => p.locator('.sw-setup').waitFor({ timeout: 10000 })));
-  await pick(a, 'spot', 'Odd One Out');
+  await pick(a, 'spot', 'Spot the Difference');
   for (let i = 0; i < 10; i++) {
     await until(a, (n) => document.querySelectorAll('.sw-panel.p0 .sw-e').length === 7 + n && !document.querySelector('.sw-ring'), i);
     const diffs = await a.evaluate((n) => swSpot(G.match, n).diffs, i);
@@ -173,7 +188,7 @@ try {
   assert.equal(s3.winner, 'host'); assert.equal(s3.host.n, 10); assert.equal(s3.host.x, 1); assert.equal(s3.guest.end, 'out');
   await snap(a, 'sw-11-spot-end');
   for (const p of [a, b]) assert.equal(await junk(p), null);
-  ok('Odd One Out: ten pictures, two changes in the later ones, a wrong tap counted; A wins');
+  ok('Spot the Difference: ten pictures, two changes in the later ones, a wrong tap counted; A wins');
 
   // ---- game 4: True Colours; A gives up after five, B wins once ahead ----
   await rematch(a);
@@ -259,7 +274,7 @@ try {
   assert.equal(s7.guest.x, 1);
   ok(`Which Way: both raced twenty rows; ${s7.winner} was quicker on their own clock`);
 
-  // ---- Flashback: A out on level 3, B clears three ----
+  // ---- Memory Grid: A taps a wrong square on level 3, sees it again and finishes; B clears three ----
   await direct('flash');
   const levels = await a.evaluate(() => swFlash(G.match));
   async function squares(p, level, wrong = false) {
@@ -273,13 +288,16 @@ try {
   await Promise.all([(async () => { for (const l of [1, 2, 3]) await squares(b, l); })(), (async () => { await squares(a, 1); await squares(a, 2); })()]);
   await atSmallPhone(a, 'sw-19-flash');
   await squares(a, 3, true);
-  await until(a, () => swState(G.match).run.host.end === 'fail');
-  await snap(a, 'sw-20-flash-out');
+  await retried(a, 'Memory Grid');
+  assert.equal(await a.locator('.sw-tile.hint').count(), 0, 'no hints: the level lights again instead');
+  await snap(a, 'sw-20-flash-retry');
+  for (const l of [3, 4, 5, 6, 7, 8]) await squares(a, l);
   await endSheets();
   const s8 = await sw(a);
-  assert.equal(s8.winner, 'guest'); assert.equal(s8.host.n, 2); assert.ok(s8.guest.n >= 3);
+  assert.equal(s8.winner, 'host'); assert.equal(s8.host.end, 'all'); assert.equal(s8.host.x, 1); assert.equal(s8.guest.n, 3); assert.equal(s8.guest.end, 'out');
+  assert.ok(await penalised(a), 'the wrong square cost a second on level 3');
   for (const p of [a, b]) assert.equal(await junk(p), null);
-  ok('Flashback: A tapped a square that never lit on level 3; B cleared three, so B wins');
+  ok('Memory Grid: A tapped a square that never lit on level 3, saw the level again and finished all eight; B conceded');
   // these weren't opened from the shelf, so put the table back there
   for (const p of [a, b]) await p.locator('#sheet').getByRole('button', { name: 'Back to the shelf' }).click().catch(() => {});
 
@@ -289,7 +307,7 @@ try {
   const sec = a.locator('.stats-sec').filter({ has: a.locator('h3', { hasText: /^Sharp Wits$/ }) });
   await sec.waitFor({ timeout: 8000 });
   const text = await sec.innerText();
-  for (const row of ['Fastest Number Hunt', 'Copycat: furthest level', 'Fastest Odd One Out', 'Fastest Odd Shade', 'Fastest Pairs', 'Fastest Which Way', 'Flashback: furthest level', 'Wrong taps']) assert.ok(text.includes(row), row);
+  for (const row of ['Fastest Number Hunt', 'Follow the Dots: furthest level', 'Fastest Follow the Dots', 'Fastest Spot the Difference', 'Fastest Odd Shade', 'Fastest Pairs', 'Fastest Which Way', 'Memory Grid: furthest level', 'Fastest Memory Grid', 'Wrong taps']) assert.ok(text.includes(row), row);
   await sec.scrollIntoViewIfNeeded();
   await snap(a, 'sw-14-stats');
   ok('the stats sheet has a Sharp Wits section');
