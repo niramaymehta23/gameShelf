@@ -222,7 +222,7 @@ try {
   await a.setViewportSize({ width: 390, height: 844 });
   await a.locator('#bar [aria-label="Back to the shelf"]').click();
   await a.getByRole('button', { name: 'Save and quit', exact: true }).click();
-  await a.locator('.stats-btn').click(); await a.getByText('Cards played', { exact: true }).scrollIntoViewIfNeeded(); await snap(a, 'sl-05-stats');
+  await a.locator('.stats-btn').click(); await a.locator('.st-card[data-key="sl"]').click(); await a.getByText('Cards played', { exact: true }).scrollIntoViewIfNeeded(); await snap(a, 'sl-05-stats');
   assert.equal(await junk(a), null); assert.equal(await junk(b), null);
   const expected = Object.fromEntries(Object.entries(retries).map(([p, n]) => [p, Math.min(n.response, n.console)]));
   const unexpected = errors.filter((e) => {

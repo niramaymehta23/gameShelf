@@ -286,13 +286,14 @@ try {
   // ---- the stats ----
   await a.locator('.stats-btn').waitFor();
   await a.locator('.stats-btn').click();
-  const sec = a.locator('.stats-sec').filter({ has: a.locator('h3', { hasText: /^Sharp Wits$/ }) });
+  await a.locator('.st-card[data-key="sw"]').click();
+  const sec = a.locator('.stats-sec').filter({ has: a.locator('h3', { hasText: /^Records$/ }) });
   await sec.waitFor({ timeout: 8000 });
   const text = await sec.innerText();
   for (const row of ['Fastest Number Hunt', 'Copycat: furthest level', 'Fastest Odd One Out', 'Fastest Odd Shade', 'Fastest Pairs', 'Fastest Which Way', 'Flashback: furthest level', 'Wrong taps']) assert.ok(text.includes(row), row);
   await sec.scrollIntoViewIfNeeded();
   await snap(a, 'sw-14-stats');
-  ok('the stats sheet has a Sharp Wits section');
+  ok('the stats sheet has a Sharp Wits card with its records');
   assert.deepEqual(errors, []);
   ok('no browser errors');
 } catch (e) {
