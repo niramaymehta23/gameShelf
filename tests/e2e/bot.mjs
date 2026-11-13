@@ -268,6 +268,7 @@ try {
 
   // the stats sheet works at Otto's table
   await p.locator('.stats-btn').click();
+  await p.locator('.st-score').waitFor({ timeout: 8000 });
   await snap(p, 'bot-13-stats', 500);
   check((await p.locator('#sheet').innerText()).includes('Otto'), 'All the stats: you against Otto');
   await p.keyboard.press('Escape').catch(() => {});
