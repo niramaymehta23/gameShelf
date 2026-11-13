@@ -1,45 +1,56 @@
 'use strict';
 // ================= Sharp Wits: a box of quick brain games =================
-// The rock, paper, scissors winner picks one of eight races for the match: match.sw = {by, g}.
-//   spot  Odd One Out: two panels of scattered emoji, one above the other; tap what changed. Ten
+// The rock, paper, scissors winner picks one of eight races for the match: match.sw = {by, g, v}.
+//   spot  Spot the Difference: two panels of scattered emoji, one above the other; tap what changed. Ten
 //         puzzles, the last four with two changes. (Emoji are this game's pieces: the one place
 //         outside chat reactions where the shelf shows them.)
-//   copy  Copycat: dots scattered on paper light up in order; tap them back. Level 1 is three
-//         dots, each level one more, to ten at level 8. One wrong tap and you're out.
+//   copy  Follow the Dots: dots scattered on paper light up one at a time; tap them back in that
+//         order. Level 1 is three dots, each level one more, to ten at level 8.
 //   ink   True Colours: a colour word painted in another colour; tap the paint, not the word. 20 cards.
 //   hunt  Number Hunt: 1 to 25 shuffled on a grid; tap them in order.
 //   shade Odd Shade: a grid of painted squares, one a shade off; the grid grows and the difference
 //         shrinks over 15 rounds.
 //   pairs Pairs: sixteen cards face down; turn two at a time to find the eight pairs.
 //   way   Which Way: five arrows in a row; tap the way the middle one points, whatever the others do. 20.
-//   flash Flashback: squares on a 5×5 grid light up for a moment; tap the ones that lit. Like
-//         Copycat: three at level 1, ten at level 8, one wrong tap and you're out.
+//   flash Memory Grid: squares on a 5×5 grid light up together for a moment; tap the ones that lit,
+//         in any order. Three at level 1, ten at level 8.
+// In the two level games a wrong tap adds SW_PENALTY to your clock and plays the level again (matches
+// picked with sw.v = 2). Older matches have no v: there a wrong tap ended your run ('fail').
 // Every puzzle comes from match.seed, so both phones see the same ones; nothing about them is stored.
 //
 // Fair timing, as in Quickfire: each phone runs its own clock from its own "Go" (and only while the
-// page is showing), so lag costs nobody and no clocks need to agree. In the level games (Copycat,
-// Flashback) the clock only runs while you're tapping, never while you watch. Progress is an append-only log per seat: match.laps.hNNN /
-// gNNN = {n, ms, x} (reached n at ms on that phone's clock, x wrong taps so far) or {end, ms, x} with
-// end 'up' (gave up), 'out' (the other had already finished faster) or 'fail' (a level game's wrong
-// tap). In Pairs each step also names the pair found (k), so a reload can turn the found pairs back up.
+// page is showing), so lag costs nobody and no clocks need to agree. In the level games (Follow the
+// Dots, Memory Grid) the clock only runs while you're tapping, never while you watch; a wrong tap's
+// penalty goes on that phone's clock, so it's simply part of the ms in the laps after it.
+// Progress is an append-only log per seat: match.laps.hNNN / gNNN = {n, ms, x} (reached n at ms on
+// that phone's clock, x wrong taps so far) or {end, ms, x} with end 'up' (gave up), 'out' (the other
+// had already finished faster) or 'fail' (a level game's wrong tap, only in matches from before the
+// retry). In Pairs each step also names the pair found (k), so a reload can turn the found pairs back up.
 // A run ends there or at the last puzzle. Further is better; for the same progress, sooner is.
 // swState(m) replays it: the result is decided as soon as both runs are over, or one is over and the
 // other's progress already beats it. Each phone writes only its own keys, so no transactions.
 
 const SW_GAMES = {
-  spot: { name: 'Odd One Out', to: 10, line: 'Spot what changed. Ten pictures', unit: 'spotted' },
-  copy: { name: 'Copycat', to: 8, line: 'Tap the dots back. Eight levels', unit: 'levels' },
+  spot: { name: 'Spot the Difference', to: 10, line: 'Tap what changed. Ten pairs of pictures', unit: 'spotted' },
+  copy: { name: 'Follow the Dots', to: 8, line: 'Dots light one by one: tap them back in order', unit: 'levels' },
   ink: { name: 'True Colours', to: 20, line: 'Tap the paint, not the word. 20 cards', unit: 'cards' },
   hunt: { name: 'Number Hunt', to: 25, line: 'Tap 1 to 25 in order', unit: 'numbers' },
   shade: { name: 'Odd Shade', to: 15, line: 'One square is a shade off. 15 grids', unit: 'grids' },
   pairs: { name: 'Pairs', to: 8, line: 'Turn two cards, find the pairs', unit: 'pairs', keyed: true },
-  way: { name: 'Which Way', to: 20, line: 'Which way the middle arrow points. 20', unit: 'arrows' },
-  flash: { name: 'Flashback', to: 8, line: 'Tap the squares that lit. Eight levels', unit: 'levels', levels: true },
+  way: { name: 'Which Way', to: 20, line: 'Tap the way the middle arrow points. 20 rows', unit: 'arrows' },
+  flash: { name: 'Memory Grid', to: 8, line: 'Squares light all at once: tap them, any order', unit: 'levels', levels: true },
 };
 SW_GAMES.copy.levels = true;
 const SW_ORDER = ['spot', 'copy', 'ink', 'hunt', 'shade', 'pairs', 'way', 'flash'];
 const SW_LOCK = { spot: 1000, ink: 900, hunt: 600, shade: 900, pairs: 800, way: 800 }; // a wrong tap holds you up this long (ms)
 const SW_MAX_MS = 36e5;
+// The level games' retry: a wrong tap costs this much on your clock and you play the level again.
+// Matches whose sw.v is at least SW_VERSION have it; older ones ended your run on a wrong tap.
+const SW_VERSION = 2;
+const SW_PENALTY = 1000;
+const SW_RETRY_PAUSE = 1300; // how long the mistake shows before the level plays again
+const swRetries = (m) => !!(m && m.sw && m.sw.v >= SW_VERSION);
+const swPick = (by, g) => ({ by, g, v: SW_VERSION });
 
 // ---------- the puzzles, all from the seed ----------
 const swRng = (m, ...parts) => hueRng([m.seed || m.id || '', 'sw', ...parts].join(':'));
@@ -56,7 +67,7 @@ function swScatter(rnd, n, w, hgt, d, pad) {
   }
 }
 
-// Odd One Out. Look-alikes, so a swap is a real puzzle; single code points only (no variation
+// Spot the Difference. Look-alikes, so a swap is a real puzzle; single code points only (no variation
 // selectors or joiners), all old enough to draw on both phones.
 const SW_LOOKALIKES = [
   ['😀', '😃', '😄', '😁'], ['🙂', '🙃'], ['😐', '😑'], ['😮', '😯'], ['😛', '😜', '😝'], ['😺', '😸', '😹'],
@@ -91,7 +102,7 @@ function swSpot(m, i) {
   return { count, items, diffs };
 }
 
-// Copycat: seven dots in a 100×100 box and one sequence of ten (never the same dot three times
+// Follow the Dots: seven dots in a 100×100 box and one sequence of ten (never the same dot three times
 // running). Level L shows the first L + 2.
 const SW_DOTS = 7;
 const swCopyLen = (level) => level + 2;
@@ -168,7 +179,7 @@ function swWays(m) {
   return out;
 }
 
-// Flashback: for each of the eight levels, level + 2 different squares of a 5×5 grid.
+// Memory Grid: for each of the eight levels, level + 2 different squares of a 5×5 grid.
 function swFlash(m) {
   const rnd = swRng(m, 'flash'), levels = [];
   for (let level = 1; level <= SW_GAMES.flash.to; level++) {
@@ -183,7 +194,9 @@ function swFlash(m) {
 function swSetup(m) {
   const s = m && m.sw;
   if (!s || s.by !== rpsState(m).starter || !SW_GAMES[s.g]) return null;
-  return { by: s.by, g: s.g, to: SW_GAMES[s.g].to };
+  const setup = { by: s.by, g: s.g, to: SW_GAMES[s.g].to };
+  if (swRetries(m)) setup.retry = true;
+  return setup;
 }
 // One seat's run from its own keys (letter 'h' or 'g'), in key order. Entries that don't follow on
 // (a step skipped, time going backwards, anything after the end) are ignored.
@@ -194,7 +207,7 @@ function swRun(setup, laps, letter) {
     const e = laps[key];
     if (run.end || !e || typeof e !== 'object' || typeof e.ms !== 'number' || !(e.ms >= run.t) || e.ms > SW_MAX_MS) continue;
     if (e.end !== undefined) {
-      if (!(e.end === 'up' || e.end === 'out' || (e.end === 'fail' && game.levels))) continue;
+      if (!(e.end === 'up' || e.end === 'out' || (e.end === 'fail' && game.levels && !setup.retry))) continue;
       run.end = e.end;
     } else if (e.n === run.n + 1) {
       if (keys) { if (!Number.isInteger(e.k) || e.k < 0 || e.k >= setup.to || keys.includes(e.k)) continue; keys.push(e.k); }
@@ -226,7 +239,7 @@ const swSecs = (ms) => (ms / 1000).toFixed(2) + ' s';
 function swLine(setup, r) {
   const to = setup.to;
   if (SW_GAMES[setup.g].levels) {
-    if (r.end === 'all') return `all ${to} levels, ${swSecs(r.ms)} tapping`;
+    if (r.end === 'all') return setup.retry ? `all ${to} levels in ${swSecs(r.ms)}` + (r.x ? ` (${r.x} wrong, +${r.x * SW_PENALTY / 1000} s)` : '') : `all ${to} levels, ${swSecs(r.ms)} tapping`;
     const at = `level ${r.n + 1}`, cleared = r.n ? ` (${r.n} cleared, ${swSecs(r.ms)})` : '';
     return (r.end === 'fail' ? `out on ${at}` : r.end === 'up' ? `gave up on ${at}` : r.end === 'out' ? `on ${at} when time ran out` : `on ${at}`) + cleared;
   }
@@ -242,7 +255,7 @@ function makeSWSetup(box) {
   async function start() {
     if (busy || rpsState(m).starter !== G.seat) return;
     busy = true; draw(); Sound.pick();
-    await chooseOnce(m, 'sw', { by: G.seat, g: pick }, 'The game has already been picked.', 'Couldn’t pick the game. Try again.');
+    await chooseOnce(m, 'sw', swPick(G.seat, pick), 'The game has already been picked.', 'Couldn’t pick the game. Try again.');
     busy = false; if (root.isConnected) draw();
   }
   function draw() {
@@ -267,7 +280,7 @@ function makeSW(box) {
   let board = null, started = false, counting = false, n = 0, myEnd = null, misses = 0, lockUntil = 0, next = 0;
   let acc = 0, since = null, wantClock = false; // the clock: ms run so far, and since when (performance.now) it's running
   let flash = '', flashTimer = null, tick = null, said = '', lockText = '';
-  let lv = false; // a level game (Copycat, Flashback): the clock runs only while tapping
+  let lv = false; // a level game (Follow the Dots, Memory Grid): the clock runs only while tapping
   const queue = {};
   let flushing = false, flushTimer = null;
 
@@ -359,6 +372,18 @@ function makeSW(box) {
       root.classList.add('locked');
       setTimeout(() => { root.classList.remove('locked'); paint(); }, SW_LOCK[setup.g] || 800);
       paint();
+    },
+    // A level game's wrong tap. With the retry: the penalty goes on the clock, and once the mistake
+    // has shown, replay() plays the level again (returns true). In an older match the run is over.
+    slip(replay) {
+      if (!canPlay()) return false;
+      if (!setup.retry) { c.fail(); return false; }
+      clockOff(); acc += SW_PENALTY; misses++; saveClock();
+      Sound.lose(); vibrate(20);
+      clockEl.classList.remove('pen'); void clockEl.offsetWidth; clockEl.classList.add('pen');
+      c.say(`Not that one: +${SW_PENALTY / 1000} s. Watch again`);
+      setTimeout(() => { if (!dead && !myEnd && !finished) replay(); }, SW_RETRY_PAUSE);
+      return true;
     },
     fail() {
       if (!canPlay()) return;
@@ -487,7 +512,7 @@ function makeSW(box) {
         const r = swState(m).run[seat];
         n = r.n; myEnd = r.end; misses = r.x;
         next = Object.keys(m.laps || {}).filter((k) => k[0] === me).length;
-        // Copycat starts the level again after a reload, so only cleared levels' time counts;
+        // a level game starts the level again after a reload, so only cleared levels' time counts;
         // the others carry on the clock (it's saved as it runs)
         lv = !!SW_GAMES[setup.g].levels;
         acc = lv ? r.ms : Math.max(+Pref.get(clockKey()) || 0, r.t);
@@ -525,10 +550,10 @@ function makeSW(box) {
   };
 }
 
-// A grid laid on a taped sheet of paper (Number Hunt, Odd Shade, Flashback)
+// A grid laid on a taped sheet of paper (Number Hunt, Odd Shade, Memory Grid)
 const swSheet = (grid, tape = '') => h('div', { class: 'sw-sheet paper' }, h('div', { class: 'tape ' + tape }), grid);
 
-// ---------- Odd One Out: two panels, one above the other ----------
+// ---------- Spot the Difference: two panels, one above the other ----------
 function swSpotBoard(c) {
   const panels = [0, 1].map((p) => h('div', { class: 'sw-panel p' + p, 'data-panel': p, role: 'group', 'aria-label': p ? 'Bottom picture' : 'Top picture' }));
   const el = h('div', { class: 'sw-spot' }, ...panels);
@@ -575,7 +600,7 @@ function swSpotBoard(c) {
   };
 }
 
-// ---------- Copycat: dots scattered on paper ----------
+// ---------- Follow the Dots: dots scattered on paper, lit one at a time ----------
 const SW_NOTES = [392, 440, 523, 587, 659, 784, 880];
 function swCopyBoard(c) {
   const { dots, seq } = swCopy(c.m);
@@ -615,8 +640,8 @@ function swCopyBoard(c) {
       else c.say(`Your turn: ${len - pos} more`);
     } else {
       input = false; light(k, 'wrong', 1200); setTimeout(() => light(seq[pos], 'hint', 1100), 150);
-      c.say(`That was level ${level}`);
-      c.fail();
+      const mine = token;
+      if (!c.slip(() => { if (mine === token && !frozen) show(level - 1); })) c.say(`That was level ${level}`);
     }
   });
   return {
@@ -791,7 +816,7 @@ function swWayBoard(c) {
   };
 }
 
-// ---------- Flashback: the squares that lit ----------
+// ---------- Memory Grid: squares lit all at once ----------
 function swFlashBoard(c) {
   const levels = swFlash(c.m);
   const els = Array.from({ length: 25 }, (_, k) => h('button', { class: 'sw-tile', 'data-i': k, 'aria-label': 'Square ' + (k + 1) }, h('i', { class: 'wash' })));
@@ -826,9 +851,10 @@ function swFlashBoard(c) {
       else c.say(`Your turn: ${want.length - got.size} more`);
     } else {
       input = false; t.classList.add('wrong');
+      const mine = token; // with the retry the squares just light again: no hints
+      if (c.slip(() => { if (mine === token && !frozen) show(level - 1); })) return;
       want.forEach((w) => { if (!got.has(w)) els[w].classList.add('hint'); });
       c.say(`That was level ${level}`);
-      c.fail();
     }
   });
   return {
@@ -842,8 +868,8 @@ function swFlashBoard(c) {
 
 // ---------------- Otto (bot.js) ----------------
 // Otto plays his run ahead of time: swBotRun() works out every lap he'll make (how long each step
-// takes him, the wrong taps that hold him up for SW_LOCK, the level he goes out on in Copycat and
-// Flashback), then swBot() writes each lap when his own clock gets there. Hard is quick and makes few
+// takes him, the wrong taps that hold him up for SW_LOCK or, in the level games, cost him SW_PENALTY and
+// the level again), then swBot() writes each lap when his own clock gets there. Hard is quick and makes few
 // mistakes; Easy is slower and slips more. His clock starts with your 3-2-1 and runs only while you
 // can see the race, like yours.
 const SW_COUNTDOWN = 3 * 650; // the 3, 2, 1 on the phone before Go
@@ -859,14 +885,15 @@ const SW_BOT_PACE = {
   copy: { easy: [480, 800], hard: [330, 500], first: { easy: [600, 1000], hard: [350, 600] } },
   flash: { easy: [520, 880], hard: [380, 580], first: { easy: [600, 1000], hard: [350, 600] } },
 };
-// the chance of going out on a level game's level L (len = L + 2 to remember)
+// the chance of a wrong tap on a level game's level L (len = L + 2 to remember), on his first try
 function swBotFailP(g, level, len) {
   const hard = level === 'hard', base = g === 'flash' ? 1 : 0;
   return hard ? Math.max(0.02, (len - 6 + base) * 0.12) : Math.min(0.9, 0.04 + (len - 3 + base) * 0.1);
 }
-// Otto's whole run, as the laps he'll write: {n, ms, x, k?} or {end:'fail', ms, x}, each with `at`,
-// when it happens on his own race clock from Go (ms of tapping and, in the level games, watching).
-// clock is the stretches of `at` when his tapping clock runs (all of it but the watching).
+// Otto's whole run, as the laps he'll write: {n, ms, x, k?} (or, in a level game of an older match,
+// {end:'fail', ms, x}), each with `at`, when it happens on his own race clock from Go (ms of tapping
+// and, in the level games, watching). clock is the stretches of `at` when his tapping clock runs (all of
+// it but the watching; a wrong tap's penalty is spent with it running, so ms stays his clock at `at`).
 function swBotRun(m, g, level = 'hard', rng = Math.random) {
   const pace = SW_BOT_PACE[g], lv = pace[level] ? level : 'hard', hard = lv === 'hard';
   const [lo, hi] = pace[lv], to = SW_GAMES[g].to, lock = SW_LOCK[g] || 800;
@@ -876,17 +903,22 @@ function swBotRun(m, g, level = 'hard', rng = Math.random) {
   const spend = (t) => { at += t; ms += t; };
   const wrong = () => { spend(swBetween(rng, lo, hi) * 0.6); x++; spend(lock); };
   if (SW_GAMES[g].levels) {
+    const retry = swRetries(m);
     for (let L = 1; L <= to; L++) {
       const len = swCopyLen(L);
-      at += g === 'copy' ? 800 + len * 660 : 700 + 900 + 140 * len; // watching: the clock is stopped
-      const from = at;
-      spend(swBetween(rng, ...pace.first[lv]));
-      const out = rng() < swBotFailP(g, lv, len) ? Math.floor(rng() * len) : -1;
-      for (let i = 0; i < len; i++) {
-        if (i) spend(swBetween(rng, lo, hi));
-        if (i === out) { x++; clock.push([from, at]); push({ end: 'fail' }); return { laps, clock }; }
+      // each try: watch (the clock is stopped), then tap; a slip is less likely each time he sees it again
+      for (let tries = 0; ; tries++) {
+        at += g === 'copy' ? 800 + len * 660 : 700 + 900 + 140 * len;
+        const from = at;
+        spend(swBetween(rng, ...pace.first[lv]));
+        const out = tries < 6 && rng() < swBotFailP(g, lv, len) * 0.6 ** tries ? Math.floor(rng() * len) : -1;
+        for (let i = 0, taps = out < 0 ? len - 1 : out; i < taps; i++) spend(swBetween(rng, lo, hi)); // the taps after the first
+        if (out < 0) { clock.push([from, at]); break; }
+        x++;
+        if (!retry) { clock.push([from, at]); push({ end: 'fail' }); return { laps, clock }; }
+        spend(SW_PENALTY); clock.push([from, at]);
+        at += SW_RETRY_PAUSE - SW_PENALTY;
       }
-      clock.push([from, at]);
       push({ n: L });
     }
     return { laps, clock };
@@ -974,7 +1006,7 @@ function swBot(ctx) {
       const setup = swSetup(m);
       if (!setup) {
         if (rpsState(m).starter === ctx.seat && !m.sw) {
-          ctx.plan('pick', botBetween(ctx.rng, 1500, 3000), () => ctx.choose('sw', { by: ctx.seat, g: botChoice(ctx.rng, SW_ORDER) }));
+          ctx.plan('pick', botBetween(ctx.rng, 1500, 3000), () => ctx.choose('sw', swPick(ctx.seat, botChoice(ctx.rng, SW_ORDER))));
         }
         return;
       }

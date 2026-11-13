@@ -3,7 +3,7 @@ import { load } from './load.mjs';
 // Sharp Wits (public/js/sharpwits.js) outside the browser: the seeded puzzles, the replay of both
 // runs (who wins, and when it's decided), and its rows in the table stats.
 const S = load(['rps.js', 'hues.js', 'sharpwits.js', 'stats.js'],
-  ['swState', 'swSetup', 'swSpot', 'swCopy', 'swInks', 'swHunt', 'swShade', 'swPairs', 'swWays', 'swFlash', 'SW_SYMBOLS', 'swLine', 'SW_GAMES', 'SW_LOOKALIKES', 'SW_FLIPS', 'swCopyLen', 'tableStats'],
+  ['swState', 'swSetup', 'swSpot', 'swCopy', 'swInks', 'swHunt', 'swShade', 'swPairs', 'swWays', 'swFlash', 'SW_SYMBOLS', 'swLine', 'SW_GAMES', 'SW_LOOKALIKES', 'SW_FLIPS', 'swCopyLen', 'swPick', 'SW_PENALTY', 'tableStats'],
   { matchMedia: () => ({ matches: false }), GAMES: { sw: {} } });
 let n = 0;
 const test = (title, fn) => { fn(); console.log('  ok ' + title); n++; };
@@ -30,7 +30,7 @@ test('setup: only the RPS winner, only the four games', () => {
   assert.equal(S.swState(match('spot', { sw: null })).winner, null);
 });
 
-test('Odd One Out: same pictures on both phones, more emoji each time, two changes in the last four', () => {
+test('Spot the Difference: same pictures on both phones, more emoji each time, two changes in the last four', () => {
   const m = match('spot');
   assert.deepEqual(S.swSpot(m, 3), S.swSpot({ ...m }, 3), 'the seed decides it');
   assert.notDeepEqual(S.swSpot(m, 3), S.swSpot({ ...m, seed: 'other' }, 3));
@@ -60,7 +60,7 @@ test('Odd One Out: same pictures on both phones, more emoji each time, two chang
   assert.deepEqual([...kinds].sort(), ['e', 'flip', 'r', 's'], 'all four kinds of change turn up');
 });
 
-test('Copycat: seven dots apart from each other, ten in the sequence, never three the same', () => {
+test('Follow the Dots: seven dots apart from each other, ten in the sequence, never three the same', () => {
   for (let seed = 0; seed < 100; seed++) {
     const { dots, seq } = S.swCopy({ seed: 'c' + seed });
     assert.equal(dots.length, 7); assert.equal(seq.length, S.swCopyLen(8)); assert.equal(S.swCopyLen(1), 3);
@@ -125,7 +125,7 @@ test('Which Way: twenty rows, both directions, mostly arrows that disagree', () 
   assert.ok(Math.abs(tally.l - tally.r) < 120, 'left and right about even');
 });
 
-test('Flashback: eight levels of 3 to 10 different squares', () => {
+test('Memory Grid: eight levels of 3 to 10 different squares', () => {
   const levels = S.swFlash({ seed: 'f' });
   assert.equal(levels.length, 8);
   levels.forEach((sq, i) => {
@@ -181,7 +181,7 @@ test('decided early: once one run is over, the other wins as soon as it is ahead
   assert.equal(win(going), null, 'nobody is over yet');
 });
 
-test('Copycat: further wins; level for level, less time tapping; only Copycat can fail', () => {
+test('Follow the Dots (older match): further wins; level for level, less time tapping; only the level games can fail', () => {
   const seven = match('copy');
   laps(seven, 'host', ...steps(6, 4000), { end: 'fail', ms: 26000 });  // out on level 7
   laps(seven, 'guest', ...steps(5, 1000), { end: 'fail', ms: 5500 });  // out on level 6, much quicker
@@ -197,11 +197,11 @@ test('Copycat: further wins; level for level, less time tapping; only Copycat ca
   assert.equal(win(same), 'guest', 'both out on level 5: the 10 s of tapping beats 12 s');
   const nope = match('hunt');
   laps(nope, 'host', 1000, { end: 'fail', ms: 2000 }, 3000);
-  assert.equal(S.swState(nope).run.host.n, 2, 'fail means nothing outside Copycat');
+  assert.equal(S.swState(nope).run.host.n, 2, 'fail means nothing outside the level games');
   assert.equal(S.swState(nope).run.host.end, null);
 });
 
-test('Flashback works like Copycat; Pairs steps must name a new pair', () => {
+test('Memory Grid (older match) works like Follow the Dots; Pairs steps must name a new pair', () => {
   const f = match('flash');
   laps(f, 'host', ...steps(3, 2000), { end: 'fail', ms: 7000 });
   laps(f, 'guest', ...steps(2, 1000), { end: 'fail', ms: 3000 });
@@ -212,6 +212,28 @@ test('Flashback works like Copycat; Pairs steps must name a new pair', () => {
   assert.equal(r.n, 2); assert.equal(r.ms, 2300); assert.deepEqual([...r.keys], [3, 5]);
   laps(p, 'host', ...[0, 1, 2, 4, 6, 7].map((k, i) => ({ n: 3 + i, ms: 3000 + i * 100, k })));
   assert.equal(S.swState(p).run.host.end, 'all');
+});
+
+test('the level games with the retry (sw.v = 2): a wrong tap never ends the run, its penalty is in ms', () => {
+  const v2 = (g, extra = {}) => match(g, { sw: S.swPick('host', g), ...extra });
+  assert.equal(v2('copy').sw.v, 2, 'new picks carry the version');
+  assert.equal(S.swSetup(v2('copy')).retry, true); assert.equal(S.swSetup(match('copy')).retry, undefined, 'older matches don’t retry');
+  for (const g of ['copy', 'flash']) {
+    const m = v2(g);
+    laps(m, 'host', 1000, { end: 'fail', ms: 2000, x: 1 }, { n: 2, ms: 4000, x: 1 });
+    const r = S.swState(m).run.host;
+    assert.equal(r.end, null, g + ': fail ends nothing'); assert.equal(r.n, 2); assert.equal(r.x, 1);
+  }
+  const m = v2('copy');
+  laps(m, 'host', ...steps(7, 2000), { n: 8, ms: 14000 + 2 * S.SW_PENALTY, x: 2 }); // two wrong taps: 2 s on the clock
+  laps(m, 'guest', ...steps(8, 1950)); // 15.6 s, no mistakes
+  const st = S.swState(m);
+  assert.equal(st.winner, 'guest', 'the penalty made the host slower');
+  assert.equal(S.swLine(st.setup, st.run.host), 'all 8 levels in 16.00 s (2 wrong, +2 s)');
+  assert.equal(S.swLine(st.setup, st.run.guest), 'all 8 levels in 15.60 s');
+  const old = match('copy');
+  laps(old, 'host', ...steps(8, 2000));
+  assert.equal(S.swLine(S.swState(old).setup, S.swState(old).run.host), 'all 8 levels, 16.00 s tapping', 'older matches read as before');
 });
 
 test('junk in the log is skipped', () => {
@@ -227,7 +249,7 @@ test('junk in the log is skipped', () => {
   assert.equal(S.swState(m).run.guest.n, 1, 'the guest’s keys are their own');
 });
 
-test('stats: wins, quickest full runs, Copycat’s furthest, wrong taps, the log line', () => {
+test('stats: wins, quickest full runs, Follow the Dots’ furthest, wrong taps, the log line', () => {
   const a = match('hunt', { id: 'a', created: 1 });
   laps(a, 'host', ...steps(25, 1000)); laps(a, 'guest', ...steps(10, 1000), { end: 'out', ms: 25000, x: 4 });
   const b = match('hunt', { id: 'b', created: 2 });
@@ -243,7 +265,7 @@ test('stats: wins, quickest full runs, Copycat’s furthest, wrong taps, the log
   assert.deepEqual({ ...s.sw.host.copy }, { n: 5, ms: 10000 }); assert.equal(s.sw.guest.copy.n, 3);
   assert.equal(s.sw.guest.misses, 5);
   assert.equal(s.sw.host.spot, null); assert.equal(s.sw.host.flash, null);
-  assert.equal(s.log[0].note, 'Copycat: out on level 6 (5 cleared, 10.00 s)');
+  assert.equal(s.log[0].note, 'Follow the Dots: out on level 6 (5 cleared, 10.00 s)');
   assert.equal(s.log[2].note, 'Number Hunt: all 25 in 25.00 s');
 });
 

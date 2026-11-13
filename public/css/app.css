@@ -1129,6 +1129,8 @@ body.kb-open .qf-card { padding-block: 12px 10px; gap: 8px; }
 .sw-sb .sb-side.right > b { color: var(--poppy-deep); }
 .sw-sb .sb-mid { font-size: 20px; }
 .sw-clock { display: block; margin-top: 2px; font-size: 18px; color: var(--ink-mute); font-variant-numeric: tabular-nums; }
+.sw-clock.pen { animation: swPen 1.3s ease-out; } /* a level game's wrong tap: +1 s */
+@keyframes swPen { 0%, 60% { color: var(--poppy); scale: 1.25; } }
 .sw-status { flex: none; min-height: 44px; font-size: 23px; }
 .sw-table { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .sw-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; transition: opacity .25s; }
@@ -1172,7 +1174,7 @@ body.kb-open .qf-card { padding-block: 12px 10px; gap: 8px; }
 .sw-sheet > .tape { top: -10px; left: 38%; z-index: 1; }
 .sw-sheet.watching > .tape { background: rgba(226, 168, 60, .7); }
 
-/* Odd One Out: two pictures, one above the other; the emoji scale with their picture */
+/* Spot the Difference: two pictures, one above the other; the emoji scale with their picture */
 .sw-spot { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; container-type: size; }
 .sw-panel {
   position: relative; width: min(100cqw, (50cqh - 5px) * 1.5); aspect-ratio: 3 / 2; container-type: inline-size; overflow: hidden;
@@ -1185,16 +1187,20 @@ body.kb-open .qf-card { padding-block: 12px 10px; gap: 8px; }
 .sw-ring.missed { background-color: var(--ochre); }
 .sw-cross { position: absolute; width: 10cqw; aspect-ratio: 1; background-color: var(--poppy); transform: translate(-50%, -50%); pointer-events: none; animation: swPop .2s var(--ease-spring) both; }
 
-/* Copycat: dots of watercolour on a square of paper, each in a brush-drawn ring */
+/* Follow the Dots: dots of watercolour on a square of paper, each in a brush-drawn ring; the one
+   lighting up flashes poppy red, ring and all, so it can't be missed */
 .sw-copy { flex: 1; min-height: 0; display: grid; place-items: center; container-type: size; }
 .sw-dots { position: relative; width: min(100cqw, 100cqh); aspect-ratio: 1; border-radius: 9px 7px 10px 8px; box-shadow: var(--lift); rotate: .5deg; touch-action: none; }
 .sw-dot { position: absolute; width: 20%; aspect-ratio: 1; translate: -50% -50%; rotate: var(--tilt, 0deg); -webkit-user-select: none; user-select: none; }
 .sw-dot > i { position: absolute; inset: 0; transition: background-color .12s, opacity .12s, scale .12s; }
 .sw-dot .wash { inset: 9%; background-color: var(--paper-beige); opacity: .85; }
 .sw-dot .ring { background-color: var(--ink); opacity: .5; }
-.sw-dot.lit .wash { background-color: var(--ochre); opacity: 1; scale: 1.12; }
+.sw-dot.lit .wash { background-color: var(--poppy); opacity: 1; scale: 1.22; animation: swDotLit .3s var(--ease-spring) both; }
+.sw-dot.lit .ring { background-color: var(--poppy-deep); opacity: 1; scale: 1.22; animation: swDotLit .3s var(--ease-spring) both; }
 .sw-dot.tap .wash { background-color: var(--navy); opacity: 1; scale: 1.06; }
-.sw-dot.wrong .wash { background-color: var(--poppy); opacity: 1; }
+.sw-dot.wrong .wash { background-color: var(--ink); opacity: .85; }
+.sw-dot.wrong .ring { background-color: var(--ink); opacity: 1; }
+@keyframes swDotLit { from { scale: .75; } 55% { scale: 1.36; } }
 .sw-dot.hint .ring { background-color: var(--ochre); opacity: 1; scale: 1.12; }
 .sw-dots.watching { outline: 2px dashed rgba(44, 69, 98, .35); outline-offset: -10px; }
 
@@ -1213,7 +1219,7 @@ body.kb-open .qf-card { padding-block: 12px 10px; gap: 8px; }
 .sw-ink-btn:nth-child(even) { rotate: .7deg; }
 .sw-ink-btn:active, .sw-cell:active, .sw-tile:active, .sw-way-btn:active, .sw-sq:active { transform: translateY(2px); }
 
-/* the grids: Number Hunt, Odd Shade, Flashback (on paper) and Pairs (on the cloth) */
+/* the grids: Number Hunt, Odd Shade, Memory Grid (on paper) and Pairs (on the cloth) */
 .sw-hunt { flex: 1; min-height: 0; display: grid; place-items: center; container-type: size; }
 .sw-grid { width: 100%; height: 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2.4%; touch-action: manipulation; }
 .sw-cell, .sw-tile { position: relative; min-width: 0; border-radius: 6px 7px 5px 7px; }
@@ -1265,7 +1271,7 @@ body.kb-open .qf-card { padding-block: 12px 10px; gap: 8px; }
 .sw-way-btn .sw-arr { display: block; width: 72px; aspect-ratio: 5 / 3; background-color: var(--navy); }
 .sw-way-btn.l { rotate: -.8deg; } .sw-way-btn.r { rotate: .8deg; }
 
-/* Flashback: paper tiles that take a wash of ochre, then navy as you find them */
+/* Memory Grid: paper tiles that take a wash of ochre, then navy as you find them */
 .sw-tile .wash { position: absolute; inset: 10%; background-color: transparent; -webkit-mask-image: url(/art/sw-swatch.png); mask-image: url(/art/sw-swatch.png); transition: background-color .15s, scale .15s; }
 .sw-tile.lit .wash { background-color: var(--ochre); scale: 1.06; }
 .sw-tile.tap .wash { background-color: var(--navy); }
