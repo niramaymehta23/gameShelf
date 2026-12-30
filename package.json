@@ -15,7 +15,7 @@
     "test:unit": "node tests/unit/replay.mjs && node tests/unit/hues.mjs && node tests/unit/quickfire.mjs && node tests/unit/wordwheel-data.mjs && node tests/unit/wordwheel.mjs && node tests/unit/stats.mjs && node tests/unit/table-history.mjs && node tests/unit/slam.mjs && node tests/unit/sharpwits.mjs && node tests/unit/bot-c4.mjs && node tests/unit/bot-bs.mjs && node tests/unit/bot-hu.mjs && node tests/unit/bot-qf.mjs && node tests/unit/bot-ww.mjs && node tests/unit/bot-sl.mjs && node tests/unit/bot-sw.mjs"
   },
   "devDependencies": {
-    "firebase-tools": "^15.35.0",
+    "firebase-tools": "^16.0.1",
     "playwright": "^1.47.0"
   },
   "overrides": {
